@@ -1,0 +1,86 @@
+import { h, toast } from '../ui.js';
+import { signIn, signUp, authErrorMessage } from '../auth.js';
+
+// Pantalla de inicio de sesión / registro (correo y contraseña).
+export function buildAuth() {
+  const el = h('div', { class: 'auth' });
+  let mode = 'login'; // 'login' | 'register'
+
+  function draw() {
+    const isLogin = mode === 'login';
+
+    const email = h('input', {
+      type: 'email',
+      required: true,
+      autocomplete: 'email',
+      placeholder: 'tucorreo@ejemplo.com',
+    });
+    const password = h('input', {
+      type: 'password',
+      required: true,
+      minlength: 6,
+      autocomplete: isLogin ? 'current-password' : 'new-password',
+      placeholder: 'Mínimo 6 caracteres',
+    });
+    const submit = h('button', { type: 'submit', class: 'btn btn-primary' }, isLogin ? 'Iniciar sesión' : 'Crear cuenta');
+
+    async function onSubmit(event) {
+      event.preventDefault();
+      submit.disabled = true;
+      try {
+        if (isLogin) {
+          await signIn(email.value.trim(), password.value);
+          // main.js detecta la nueva sesión y abre la pantalla principal
+        } else {
+          const { session } = await signUp(email.value.trim(), password.value);
+          if (!session) {
+            toast('Cuenta creada. Revisa tu correo para confirmarla y luego inicia sesión.', 'success');
+            mode = 'login';
+            draw();
+          }
+        }
+      } catch (error) {
+        toast(authErrorMessage(error), 'error');
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    el.replaceChildren(
+      h(
+        'div',
+        { class: 'brand' },
+        h('div', { class: 'logo', 'aria-hidden': 'true' }, '✓'),
+        h('h1', {}, 'Organizador de tareas'),
+        h('p', { class: 'muted' }, 'Organiza tus tareas y estudia con método.'),
+      ),
+      h(
+        'form',
+        { class: 'card stack', onsubmit: onSubmit },
+        h('label', { class: 'field' }, h('span', {}, 'Correo'), email),
+        h('label', { class: 'field' }, h('span', {}, 'Contraseña'), password),
+        submit,
+      ),
+      h(
+        'p',
+        { class: 'center muted' },
+        isLogin ? '¿Todavía no tienes cuenta? ' : '¿Ya tienes cuenta? ',
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'link',
+            onclick: () => {
+              mode = isLogin ? 'register' : 'login';
+              draw();
+            },
+          },
+          isLogin ? 'Regístrate' : 'Inicia sesión',
+        ),
+      ),
+    );
+  }
+
+  draw();
+  return { el };
+}

@@ -1,0 +1,255 @@
+-- =====================================================================
+-- Organizador de tareas estudiantil — esquema PostgreSQL (Supabase)
+--
+-- Cómo usarlo: Supabase Dashboard → SQL Editor → pegar y ejecutar.
+-- Después ejecuta seed.sql (rangos y técnicas de estudio).
+-- Pensado para un proyecto nuevo: los usuarios que se registren ANTES de
+-- correr este script no tendrán perfil (el trigger solo actúa en altas nuevas).
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- Catálogos (los llena seed.sql)
+-- ---------------------------------------------------------------------
+create table if not exists public.ranks (
+  id        smallint primary key,
+  name      text    not null unique,
+  min_tasks integer not null unique check (min_tasks >= 0)
+);
+
+create table if not exists public.study_techniques (
+  id          smallint primary key,
+  code        text not null unique,   -- pomodoro | cornell | feynman | active_recall
+  name        text not null,
+  description text not null
+);
+
+-- ---------------------------------------------------------------------
+-- Perfiles (1 a 1 con auth.users)
+-- ---------------------------------------------------------------------
+create table if not exists public.profiles (
+  id           uuid primary key references auth.users (id) on delete cascade,
+  display_name text,
+  created_at   timestamptz not null default now()
+);
+
+-- Crea el perfil automáticamente cuando alguien se registra.
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.profiles (id, display_name)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data ->> 'display_name', split_part(new.email, '@', 1))
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ---------------------------------------------------------------------
+-- Tareas
+-- ---------------------------------------------------------------------
+create table if not exists public.tasks (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references public.profiles (id) on delete cascade,
+  title        text not null check (char_length(btrim(title)) between 1 and 200),
+  description  text,
+  due_date     date,
+  status       text not null default 'pending'
+                 check (status in ('pending', 'in_progress', 'completed')),
+  technique_id smallint references public.study_techniques (id),
+  completed_at timestamptz,
+  created_at   timestamptz not null default now(),
+  -- completed_at existe si y solo si la tarea está completada
+  check ((status = 'completed') = (completed_at is not null)),
+  -- permite que las tablas hijas verifiquen que tarea y usuario coinciden
+  unique (id, user_id)
+);
+
+create index if not exists tasks_user_status_idx on public.tasks (user_id, status);
+
+-- completed_at lo gestiona la base de datos, no el cliente.
+create or replace function public.set_task_completed_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.status <> 'completed' then
+    new.completed_at := null;
+  elsif tg_op = 'INSERT' then
+    new.completed_at := now();
+  elsif old.status <> 'completed' then
+    new.completed_at := now();
+  else
+    new.completed_at := old.completed_at;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists tasks_set_completed_at on public.tasks;
+create trigger tasks_set_completed_at
+  before insert or update on public.tasks
+  for each row execute function public.set_task_completed_at();
+
+-- ---------------------------------------------------------------------
+-- Pomodoro
+-- ---------------------------------------------------------------------
+create table if not exists public.pomodoro_sessions (
+  id           uuid primary key default gen_random_uuid(),
+  task_id      uuid not null,
+  user_id      uuid not null,
+  kind         text not null check (kind in ('focus', 'break')),
+  duration_min integer not null check (duration_min between 1 and 180),
+  started_at   timestamptz not null default now(),
+  finished_at  timestamptz,
+  foreign key (task_id, user_id) references public.tasks (id, user_id) on delete cascade,
+  check (finished_at is null or finished_at >= started_at)
+);
+
+create index if not exists pomodoro_sessions_task_idx on public.pomodoro_sessions (task_id);
+
+-- ---------------------------------------------------------------------
+-- Notas de Cornell y Feynman
+--   Cornell: {"cues": "", "notes": "", "summary": ""}
+--   Feynman: {"explanation": "", "gaps": "", "simplified": ""}
+-- ---------------------------------------------------------------------
+create table if not exists public.study_notes (
+  id           uuid primary key default gen_random_uuid(),
+  task_id      uuid not null,
+  user_id      uuid not null,
+  technique_id smallint not null references public.study_techniques (id),
+  content      jsonb not null default '{}'::jsonb,
+  updated_at   timestamptz not null default now(),
+  foreign key (task_id, user_id) references public.tasks (id, user_id) on delete cascade,
+  unique (task_id, technique_id)
+);
+
+-- ---------------------------------------------------------------------
+-- Tarjetas de Active Recall
+-- ---------------------------------------------------------------------
+create table if not exists public.recall_cards (
+  id         uuid primary key default gen_random_uuid(),
+  task_id    uuid not null,
+  user_id    uuid not null,
+  question   text not null check (char_length(btrim(question)) > 0),
+  answer     text not null check (char_length(btrim(answer)) > 0),
+  created_at timestamptz not null default now(),
+  foreign key (task_id, user_id) references public.tasks (id, user_id) on delete cascade
+);
+
+create index if not exists recall_cards_task_idx on public.recall_cards (task_id);
+
+-- ---------------------------------------------------------------------
+-- Progreso y rango (derivado, no se guarda)
+--   security_invoker: la vista respeta el RLS de quien la consulta,
+--   así cada usuario solo ve su propia fila.
+-- ---------------------------------------------------------------------
+create or replace view public.user_progress
+with (security_invoker = true) as
+with done as (
+  select user_id, count(*)::int as completed_tasks
+  from public.tasks
+  where status = 'completed'
+  group by user_id
+),
+base as (
+  select p.id as user_id, coalesce(d.completed_tasks, 0) as completed_tasks
+  from public.profiles p
+  left join done d on d.user_id = p.id
+)
+select
+  b.user_id,
+  b.completed_tasks,
+  cur.id        as rank_id,
+  cur.name      as rank_name,
+  cur.min_tasks as rank_min_tasks,
+  nxt.id        as next_rank_id,
+  nxt.name      as next_rank_name,
+  nxt.min_tasks as next_rank_min_tasks,
+  case
+    when nxt.id is null then 100
+    else least(
+      100,
+      floor(100.0 * (b.completed_tasks - cur.min_tasks) / (nxt.min_tasks - cur.min_tasks))
+    )::int
+  end as progress_pct
+from base b
+join lateral (
+  select r.id, r.name, r.min_tasks
+  from public.ranks r
+  where r.min_tasks <= b.completed_tasks
+  order by r.min_tasks desc
+  limit 1
+) cur on true
+left join lateral (
+  select r.id, r.name, r.min_tasks
+  from public.ranks r
+  where r.min_tasks > b.completed_tasks
+  order by r.min_tasks asc
+  limit 1
+) nxt on true;
+
+-- ---------------------------------------------------------------------
+-- Row Level Security: cada usuario solo accede a sus propias filas
+-- ---------------------------------------------------------------------
+alter table public.ranks             enable row level security;
+alter table public.study_techniques  enable row level security;
+alter table public.profiles          enable row level security;
+alter table public.tasks             enable row level security;
+alter table public.pomodoro_sessions enable row level security;
+alter table public.study_notes       enable row level security;
+alter table public.recall_cards      enable row level security;
+
+-- Catálogos: lectura para usuarios autenticados
+drop policy if exists "ranks_select" on public.ranks;
+create policy "ranks_select" on public.ranks
+  for select to authenticated using (true);
+
+drop policy if exists "techniques_select" on public.study_techniques;
+create policy "techniques_select" on public.study_techniques
+  for select to authenticated using (true);
+
+-- Perfiles: ver y editar solo el propio
+drop policy if exists "profiles_select_own" on public.profiles;
+create policy "profiles_select_own" on public.profiles
+  for select to authenticated using (id = (select auth.uid()));
+
+drop policy if exists "profiles_update_own" on public.profiles;
+create policy "profiles_update_own" on public.profiles
+  for update to authenticated
+  using (id = (select auth.uid()))
+  with check (id = (select auth.uid()));
+
+-- Tablas de datos del usuario
+drop policy if exists "tasks_own" on public.tasks;
+create policy "tasks_own" on public.tasks
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+drop policy if exists "pomodoro_sessions_own" on public.pomodoro_sessions;
+create policy "pomodoro_sessions_own" on public.pomodoro_sessions
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+drop policy if exists "study_notes_own" on public.study_notes;
+create policy "study_notes_own" on public.study_notes
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+drop policy if exists "recall_cards_own" on public.recall_cards;
+create policy "recall_cards_own" on public.recall_cards
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));

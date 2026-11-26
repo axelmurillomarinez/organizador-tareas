@@ -1,0 +1,85 @@
+import { h } from './ui.js';
+import { initAuth, getSession, onAuthChange, signOut } from './auth.js';
+import { buildAuth } from './views/authView.js';
+import { buildHome } from './views/homeView.js';
+import { buildTask } from './views/taskView.js';
+
+const app = document.getElementById('app');
+
+let loggedIn = false;
+let booted = false;
+let routeRun = 0; // identifica la navegación más reciente
+let cleanup = null; // limpieza de la vista actual (temporizadores, etc.)
+
+function showError(error) {
+  app.replaceChildren(
+    h(
+      'div',
+      { class: 'stack center' },
+      h('h1', {}, 'Algo salió mal'),
+      h('p', { class: 'muted' }, error.message),
+      h(
+        'div',
+        { class: 'row row-center' },
+        h('button', { type: 'button', class: 'btn btn-primary', onclick: () => (booted ? route() : boot()) }, 'Reintentar'),
+        h('a', { class: 'btn btn-ghost', href: '#/' }, 'Ir al inicio'),
+      ),
+    ),
+  );
+}
+
+async function route() {
+  const run = ++routeRun;
+  cleanup?.();
+  cleanup = null;
+  if (!app.firstChild) app.replaceChildren(h('p', { class: 'muted center' }, 'Cargando…'));
+
+  try {
+    let view;
+    if (!loggedIn) {
+      view = buildAuth();
+    } else {
+      const match = location.hash.match(/^#\/task\/([\w-]+)$/);
+      view = match ? await buildTask(match[1]) : await buildHome();
+    }
+    // Si mientras cargaba el usuario navegó a otra pantalla, se descarta esta
+    if (run !== routeRun) {
+      view.cleanup?.();
+      return;
+    }
+    cleanup = view.cleanup ?? null;
+    app.replaceChildren(view.el);
+    window.scrollTo(0, 0);
+  } catch (error) {
+    if (run === routeRun) showError(error);
+  }
+}
+
+async function boot() {
+  try {
+    await initAuth();
+    loggedIn = Boolean(await getSession());
+  } catch (error) {
+    showError(error);
+    return;
+  }
+
+  onAuthChange((session) => {
+    const now = Boolean(session);
+    if (now === loggedIn) return;
+    loggedIn = now;
+    if (!now) history.replaceState(null, '', location.pathname); // al salir, vuelve al inicio
+    setTimeout(route, 0); // fuera del callback de Supabase, para no bloquear su sesión
+  });
+  window.addEventListener('hashchange', route);
+  window.addEventListener('auth:expired', () => signOut());
+
+  booted = true;
+  route();
+}
+
+boot();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}

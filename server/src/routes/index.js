@@ -1,0 +1,29 @@
+import { Router } from 'express';
+import { env } from '../config/env.js';
+import { requireAuth } from '../middleware/auth.js';
+import tasksRouter from './tasks.js';
+import cardsRouter from './cards.js';
+import techniquesRouter from './techniques.js';
+import progressRouter from './progress.js';
+
+const router = Router();
+
+// Pública: sirve para comprobar que el servidor está arriba
+router.get('/health', (req, res) => {
+  res.json({ ok: true });
+});
+
+// Pública: el navegador necesita la URL y la clave publishable de Supabase para el login.
+// (Es seguro exponerlas; env.js impide arrancar con una clave secreta.)
+router.get('/config', (req, res) => {
+  res.json({ supabaseUrl: env.supabaseUrl, supabaseAnonKey: env.supabaseAnonKey });
+});
+
+// Todo lo demás exige sesión
+router.use(requireAuth);
+router.use('/tasks', tasksRouter);
+router.use('/cards', cardsRouter);
+router.use('/techniques', techniquesRouter);
+router.use('/progress', progressRouter);
+
+export default router;
