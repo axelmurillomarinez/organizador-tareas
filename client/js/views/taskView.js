@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { getTechniques } from '../techniques.js';
-import { h, toast, STATUS_LABELS } from '../ui.js';
+import { h, toast, celebrateCompletion, STATUS_LABELS } from '../ui.js';
 import { pomodoroTool } from '../tools/pomodoro.js';
 import { notesTool } from '../tools/notes.js';
 import { cardsTool } from '../tools/cards.js';
@@ -13,66 +13,242 @@ const TOOLS = {
   active_recall: cardsTool,
 };
 
-// Detalle de una tarea: editar datos y usar la herramienta de su técnica de estudio.
+const AUTOSAVE_MS = 800; // espera después de dejar de escribir
+const RETRY_DELAYS_MS = [2000, 5000]; // reintentos automáticos si falla el guardado
+const MAX_SAVE_ROUNDS = 20; // freno de seguridad del ciclo de guardado
+const CHANGE_TECHNIQUE_MESSAGE =
+  '¿Cambiar la técnica de estudio? Lo guardado con la actual quedará oculto hasta que la vuelvas a elegir.';
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Vale la pena reintentar sin conexión, con el servidor caído o con límite de peticiones.
+// Un 400, 403, 404 o 409 fallaría igual, y un 401 ya cierra la sesión.
+const isRetryable = (error) => error.status == null || error.status >= 500 || error.status === 429;
+
+// Detalle de una tarea: editar datos (se guardan solos) y usar la herramienta de su técnica.
 export async function buildTask(id) {
   const [techniques, initialTask] = await Promise.all([getTechniques(), api.get(`/tasks/${id}`)]);
   const techById = new Map(techniques.map((t) => [t.id, t]));
 
-  let task = initialTask;
+  let task = initialTask; // lo último que confirmó el servidor
   let toolCleanup = null;
+  let timer = null; // espera antes de guardar
+  let savingRun = null; // guardado en curso (promesa), o null
+  let finishing = null; // "Finalizar" en curso (promesa), o null
+  let completing = null; // la petición POST /complete en curso, o null
+  let left = false; // ya se salió de esta pantalla
+  let gone = false; // la tarea se está eliminando: no se guarda nada más
 
   // ---------- Datos de la tarea ----------
-  const title = h('input', { type: 'text', required: true, maxlength: 200, value: task.title });
+  const title = h('input', {
+    type: 'text',
+    required: true,
+    maxlength: 200,
+    value: task.title,
+    oninput: () => scheduleSave(),
+  });
   const description = h(
     'textarea',
-    { rows: 3, placeholder: 'Detalles de la tarea (opcional)' },
+    { rows: 3, placeholder: 'Detalles de la tarea (opcional)', oninput: () => scheduleSave() },
     task.description ?? '',
   );
-  const due = h('input', { type: 'date', value: task.due_date ?? '' });
+  const due = h('input', { type: 'date', value: task.due_date ?? '', onchange: () => flush() });
   const status = h(
     'select',
-    {},
+    { onchange: onStatusChange },
     ...Object.entries(STATUS_LABELS).map(([value, label]) => h('option', { value }, label)),
   );
   const technique = h(
     'select',
-    {},
+    { onchange: onTechniqueChange },
     h('option', { value: '' }, 'Sin técnica'),
     ...techniques.map((t) => h('option', { value: t.id }, t.name)),
   );
   status.value = task.status;
   technique.value = String(task.technique_id ?? '');
 
-  const saveButton = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Guardar cambios');
+  // ---------- Indicador de guardado ----------
+  const saveStatus = h('span', { class: 'autosave', role: 'status', 'aria-live': 'polite' });
+  const retryButton = h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => flush() }, 'Reintentar');
+  const saveRow = h('div', { class: 'autosave-row' }, saveStatus);
 
-  async function onSave(event) {
-    event.preventDefault();
-    saveButton.disabled = true;
-    try {
-      task = await api.patch(`/tasks/${id}`, {
-        title: title.value.trim(),
-        description: description.value.trim() || null,
-        due_date: due.value || null,
-        status: status.value,
-        technique_id: technique.value ? Number(technique.value) : null,
-      });
-      toast('Cambios guardados', 'success');
-      drawTool();
-    } catch (error) {
-      toast(error.message, 'error');
-    } finally {
-      saveButton.disabled = false;
+  // state: 'saving' | 'saved' | 'error' | 'invalid' (en 'invalid' y 'error' message explica el motivo)
+  function setSaveStatus(state, message = '') {
+    const labels = { saving: 'Guardando…', saved: 'Guardado', error: 'Error al guardar', invalid: message };
+    saveStatus.textContent = labels[state] ?? '';
+    saveStatus.className = `autosave is-${state}`;
+    saveStatus.title = state === 'error' ? message : '';
+    if (state === 'error') saveRow.append(retryButton);
+    else retryButton.remove();
+  }
+
+  // ---------- Guardado automático ----------
+  // Compara el formulario con lo que tiene el servidor y devuelve solo lo que cambió.
+  function pendingChanges() {
+    const changes = {};
+    let titleError = null;
+
+    const newTitle = title.value.trim();
+    if (newTitle !== task.title) {
+      if (!newTitle) titleError = 'Título obligatorio';
+      else if (newTitle.length > 200) titleError = 'Máximo 200 caracteres';
+      else changes.title = newTitle;
     }
+
+    const newDescription = description.value.trim() || null;
+    if (newDescription !== (task.description ?? null)) changes.description = newDescription;
+
+    const newDue = due.value || null;
+    if (newDue !== (task.due_date ?? null)) changes.due_date = newDue;
+
+    // «Completada» no se guarda por aquí: se completa con /complete (aviso, confeti y rango).
+    if (status.value !== task.status && status.value !== 'completed') changes.status = status.value;
+
+    const newTechnique = technique.value ? Number(technique.value) : null;
+    if (newTechnique !== (task.technique_id ?? null)) changes.technique_id = newTechnique;
+
+    return { changes, titleError };
+  }
+
+  // Al escribir: guarda cuando pasa AUTOSAVE_MS sin que se vuelva a escribir.
+  function scheduleSave() {
+    clearTimeout(timer);
+    timer = setTimeout(flush, AUTOSAVE_MS);
+  }
+
+  // Guarda ya lo pendiente. Si ya hay un guardado en curso, devuelve ese mismo: al terminar
+  // vuelve a revisar el formulario, así que nada de lo escrito mientras tanto se pierde.
+  function flush() {
+    clearTimeout(timer);
+    timer = null;
+    if (gone) return Promise.resolve(false);
+    savingRun ??= runSaves().finally(() => {
+      savingRun = null;
+    });
+    return savingRun;
+  }
+
+  async function patchWithRetries(changes) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await api.patch(`/tasks/${id}`, changes);
+      } catch (error) {
+        if (!isRetryable(error) || attempt >= RETRY_DELAYS_MS.length) throw error;
+        await wait(RETRY_DELAYS_MS[attempt]);
+      }
+    }
+  }
+
+  // Un solo guardado a la vez; repite mientras queden cambios. Devuelve true si todo quedó guardado.
+  async function runSaves() {
+    let didSave = false;
+
+    for (let round = 0; round < MAX_SAVE_ROUNDS && !gone; round++) {
+      // Nunca se mezcla con un /complete en curso (podría devolver un estado viejo)
+      if (completing) await completing.catch(() => {});
+
+      const { changes, titleError } = pendingChanges();
+      if (Object.keys(changes).length === 0) {
+        if (titleError) setSaveStatus('invalid', titleError);
+        else if (didSave) setSaveStatus('saved');
+        return !titleError;
+      }
+
+      setSaveStatus('saving');
+      let saved;
+      try {
+        saved = await patchWithRetries(changes);
+      } catch (error) {
+        setSaveStatus('error', error.message);
+        if (left) toast('No se pudieron guardar los últimos cambios de la tarea', 'error');
+        return false;
+      }
+      didSave = true;
+      applyServerTask(saved);
+    }
+    return false;
+  }
+
+  // Toma lo que confirmó el servidor. La herramienta de la técnica solo se vuelve a dibujar
+  // si cambió la técnica: dibujarla en cada guardado reiniciaría un Pomodoro en curso.
+  function applyServerTask(saved) {
+    const techniqueChanged = saved.technique_id !== task.technique_id;
+    task = saved;
+    renderActions();
+    if (techniqueChanged && !left) drawTool();
+  }
+
+  function onStatusChange() {
+    if (status.value === 'completed' && task.status !== 'completed') finish();
+    else flush();
+  }
+
+  function onTechniqueChange() {
+    // Solo hay algo que ocultar si la tarea ya tenía una técnica
+    if (task.technique_id != null && !confirm(CHANGE_TECHNIQUE_MESSAGE)) {
+      technique.value = String(task.technique_id);
+      return;
+    }
+    flush();
+  }
+
+  // ---------- Finalizar y reabrir ----------
+  function finish() {
+    if (finishing) return finishing;
+    finishing = (async () => {
+      actionButton.disabled = true;
+      try {
+        // El rango de antes sirve para saber si esta tarea te hace subir
+        const before = await api.get('/progress');
+        await flush(); // lo escrito se guarda antes de completar
+        completing = api.post(`/tasks/${id}/complete`);
+        const result = await completing;
+        applyServerTask(result.task);
+        status.value = task.status;
+        celebrateCompletion(before.rank_min_tasks, result.progress);
+      } catch (error) {
+        status.value = task.status;
+        toast(error.message, 'error');
+      } finally {
+        completing = null;
+        finishing = null;
+        actionButton.disabled = false;
+      }
+    })();
+    return finishing;
+  }
+
+  function reopen() {
+    status.value = 'pending';
+    flush();
   }
 
   async function onDelete() {
     if (!confirm('¿Eliminar esta tarea? Esta acción no se puede deshacer.')) return;
+    gone = true; // ya no se guardan cambios de una tarea que se está eliminando
+    clearTimeout(timer);
     try {
       await api.delete(`/tasks/${id}`);
+      toast('Tarea eliminada', 'success');
       location.hash = '#/';
     } catch (error) {
+      gone = false;
       toast(error.message, 'error');
+      flush();
     }
+  }
+
+  const deleteButton = h('button', { type: 'button', class: 'btn btn-danger', onclick: onDelete }, 'Eliminar tarea');
+  const actionsEl = h('div', { class: 'row' });
+  let actionButton = null;
+
+  // Finalizar tarea mientras no esté completada; Reabrir tarea cuando ya lo está
+  function renderActions() {
+    actionButton =
+      task.status === 'completed'
+        ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: reopen }, 'Reabrir tarea')
+        : h('button', { type: 'button', class: 'btn btn-primary', onclick: finish }, 'Finalizar tarea');
+    actionsEl.replaceChildren(actionButton, deleteButton);
   }
 
   // ---------- Herramienta de la técnica elegida ----------
@@ -87,7 +263,7 @@ export async function buildTask(id) {
     if (!current) {
       toolEl.append(
         h('h2', {}, 'Técnica de estudio'),
-        h('p', { class: 'muted' }, 'Elige una técnica arriba y guarda los cambios para usar su herramienta.'),
+        h('p', { class: 'muted' }, 'Elige una técnica arriba para usar su herramienta.'),
       );
       return;
     }
@@ -97,6 +273,14 @@ export async function buildTask(id) {
     toolCleanup = TOOLS[current.code]?.(body, task, current) ?? null;
   }
 
+  // Al ocultar la pestaña o cerrarla se guarda lo pendiente
+  const flushOnHide = () => {
+    if (document.visibilityState === 'hidden') flush();
+  };
+  const flushOnPageHide = () => flush();
+  document.addEventListener('visibilitychange', flushOnHide);
+  window.addEventListener('pagehide', flushOnPageHide);
+
   // ---------- Armado de la pantalla ----------
   const el = h(
     'div',
@@ -104,7 +288,14 @@ export async function buildTask(id) {
     h('a', { class: 'back', href: '#/' }, '← Mis tareas'),
     h(
       'form',
-      { class: 'card stack', onsubmit: onSave },
+      {
+        class: 'card stack',
+        onsubmit: (event) => {
+          event.preventDefault();
+          flush();
+        },
+      },
+      saveRow,
       h('label', { class: 'field' }, h('span', {}, 'Título'), title),
       h('label', { class: 'field' }, h('span', {}, 'Descripción'), description),
       h(
@@ -113,24 +304,23 @@ export async function buildTask(id) {
         h('label', { class: 'field' }, h('span', {}, 'Fecha límite'), due),
         h('label', { class: 'field' }, h('span', {}, 'Estado'), status),
       ),
-      h(
-        'label',
-        { class: 'field' },
-        h('span', {}, 'Técnica de estudio'),
-        technique,
-        h('small', { class: 'muted' }, 'Los cambios, incluida la técnica, se aplican al guardar.'),
-      ),
-      h(
-        'div',
-        { class: 'row' },
-        saveButton,
-        h('button', { type: 'button', class: 'btn btn-danger', onclick: onDelete }, 'Eliminar tarea'),
-      ),
+      h('label', { class: 'field' }, h('span', {}, 'Técnica de estudio'), technique),
+      actionsEl,
     ),
     toolEl,
   );
 
+  renderActions();
   drawTool();
 
-  return { el, cleanup: () => toolCleanup?.() };
+  return {
+    el,
+    cleanup: () => {
+      left = true;
+      document.removeEventListener('visibilitychange', flushOnHide);
+      window.removeEventListener('pagehide', flushOnPageHide);
+      flush(); // lo que haya quedado pendiente no se pierde al salir
+      toolCleanup?.();
+    },
+  };
 }

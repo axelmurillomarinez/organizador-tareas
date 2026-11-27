@@ -58,6 +58,7 @@ Todas las rutas (excepto `/api/health` y `/api/config`) exigen `Authorization: B
 | Notas (Cornell/Feynman) | `GET/PUT /api/tasks/:id/notes` |
 | Tarjetas (Active Recall) | `GET/POST /api/tasks/:id/cards` · `DELETE /api/cards/:id` |
 | Progreso y rango | `GET /api/progress` |
+| Rangos (lista completa) | `GET /api/ranks` |
 | Configuración pública | `GET /api/config` |
 
 Notas:
@@ -65,3 +66,13 @@ Notas:
 - `POST /api/tasks/:id/complete` devuelve `{ task, progress }` con el rango y el porcentaje de la barra ya actualizados.
 - El rango se calcula en la vista `user_progress` a partir de las tareas completadas y la tabla `ranks`. Los umbrales de `seed.sql` (0 / 10 / 30 / 60) son provisionales.
 - El servidor actúa con el token del usuario, así que la seguridad por fila (RLS) de Postgres es la que aísla los datos de cada quien.
+- `GET /api/ranks` devuelve todos los rangos ordenados por `min_tasks` (`id`, `name`, `min_tasks`); lo usa la ventana que se abre al tocar tu rango.
+- Validación del token: el servidor comprueba cada token con Supabase Auth y recuerda el resultado hasta 60 segundos (y nunca más allá de la expiración del token; máximo 500 tokens en memoria, solo en el proceso, sin tocar la base de datos). Así no se agota el límite de Supabase Auth, que es por IP y en Render es una sola. Un token inválido responde `401` (la app cierra la sesión); si Supabase Auth no responde o limita las peticiones, el servidor responde `503` con `Retry-After: 5` y **no** cierra la sesión del usuario.
+
+## Comportamiento del frontend
+
+- **Avisos:** al añadir una tarea y al completarla aparece un aviso (abajo en el celular, arriba a la derecha en computadora). Si la tarea completada te hace subir de rango, el aviso es uno solo con ambos mensajes. Al completar se lanza confeti (`client/js/confetti.js`), que se omite si el dispositivo tiene activado «reducir movimiento».
+- **Rangos:** al tocar tu rango en el inicio se abre una ventana con todos los rangos, el tuyo marcado y lo que falta para el siguiente (`client/js/ranksDialog.js`).
+- **Autoguardado en el detalle de la tarea:** no hay botón «Guardar cambios». El título y la descripción se guardan 0,8 s después de dejar de escribir; la fecha, el estado y la técnica, al cambiarlos. Solo se envían los campos que cambiaron. Un indicador muestra «Guardando…», «Guardado» o «Error al guardar» (con botón «Reintentar»); ante fallos de red o del servidor se reintenta dos veces (2 s y 5 s). Lo pendiente se guarda al salir de la pantalla o al ocultar la pestaña, y nunca se pierde lo escrito.
+- **Técnica de estudio:** si la tarea ya tiene técnica y la cambias, se pide confirmación; lo guardado con la técnica anterior (notas, tarjetas, sesiones) no se borra, solo queda oculto hasta que la vuelvas a elegir.
+- **Finalizar tarea:** el botón del detalle (y elegir «Completada» en el estado) usa `POST /api/tasks/:id/complete`, así que celebra igual que el inicio. En una tarea completada el botón pasa a «Reabrir tarea» (vuelve a «Pendiente»). Reabrir puede bajar tu rango, porque se calcula con las tareas completadas actuales.

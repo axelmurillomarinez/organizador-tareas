@@ -5,6 +5,7 @@ import tasksRouter from './tasks.js';
 import cardsRouter from './cards.js';
 import techniquesRouter from './techniques.js';
 import progressRouter from './progress.js';
+import ranksRouter from './ranks.js';
 
 const router = Router();
 
@@ -25,5 +26,6 @@ router.use('/tasks', tasksRouter);
 router.use('/cards', cardsRouter);
 router.use('/techniques', techniquesRouter);
 router.use('/progress', progressRouter);
+router.use('/ranks', ranksRouter);
 
 export default router;

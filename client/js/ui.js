@@ -1,4 +1,5 @@
-// Utilidades de interfaz: crear elementos, avisos (toast) y formato de fechas.
+// Utilidades de interfaz: crear elementos, avisos (toast), celebración y formato de fechas.
+import { launchConfetti } from './confetti.js';
 
 // h('div', { class: 'card', onclick: fn }, 'texto', otroElemento)
 // El texto se inserta como texto (no como HTML), así que no hay riesgo de inyección.
@@ -24,6 +25,9 @@ export const STATUS_LABELS = {
   completed: 'Completada',
 };
 
+const TOAST_MS = 3000;
+
+// Aviso breve en #toast. kind: 'info' | 'success' | 'error'. Sin sonido.
 let toastTimer;
 export function toast(message, kind = 'info') {
   const el = document.getElementById('toast');
@@ -32,7 +36,19 @@ export function toast(message, kind = 'info') {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.className = 'toast';
-  }, 3500);
+  }, TOAST_MS);
+}
+
+// Celebra que una tarea se completó: aviso y confeti. Si con esta tarea sube de rango,
+// el mismo aviso lo dice. rankBefore = rank_min_tasks del progreso de ANTES de completarla;
+// progress = el progreso que devuelve POST /api/tasks/:id/complete.
+export function celebrateCompletion(rankBefore, progress) {
+  const rankedUp = progress.rank_min_tasks > rankBefore;
+  toast(
+    rankedUp ? `Tarea completada · ¡Subiste de rango! Ahora eres ${progress.rank_name}` : 'Tarea completada',
+    'success',
+  );
+  launchConfetti();
 }
 
 // 'YYYY-MM-DD' → Date en hora local (evita el desfase de zona horaria de new Date('YYYY-MM-DD'))

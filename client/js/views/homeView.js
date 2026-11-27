@@ -1,7 +1,8 @@
 import { api } from '../api.js';
 import { signOut } from '../auth.js';
 import { getTechniques } from '../techniques.js';
-import { h, toast, formatDate, isOverdue } from '../ui.js';
+import { h, toast, celebrateCompletion, formatDate, isOverdue } from '../ui.js';
+import { openRanksDialog } from '../ranksDialog.js';
 
 const FILTERS = [
   ['all', 'Todas'],
@@ -35,6 +36,15 @@ export async function buildHome() {
   const listEl = h('section', { 'aria-label': 'Lista de tareas' });
 
   // ---------- Rango y barra de experiencia ----------
+  // Al tocar el rango actual se abre la ventana con todos los rangos.
+  async function showRanks() {
+    try {
+      await openRanksDialog(progress);
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+
   function renderProgress() {
     const remaining = progress.next_rank_id ? progress.next_rank_min_tasks - progress.completed_tasks : 0;
     const fill = h('div', { class: 'xp-fill' });
@@ -43,7 +53,22 @@ export async function buildHome() {
       h(
         'div',
         { class: 'rank-row' },
-        h('div', {}, h('p', { class: 'eyebrow' }, 'Tu rango'), h('h2', { class: 'rank-name' }, progress.rank_name)),
+        h(
+          'div',
+          {},
+          h('p', { class: 'eyebrow' }, 'Tu rango'),
+          h(
+            'h2',
+            { class: 'rank-name' },
+            h(
+              'button',
+              { type: 'button', class: 'rank-btn', 'aria-haspopup': 'dialog', onclick: showRanks },
+              progress.rank_name,
+              h('span', { 'aria-hidden': 'true' }, ' ›'),
+              h('span', { class: 'sr-only' }, ': ver todos los rangos'),
+            ),
+          ),
+        ),
         h(
           'p',
           { class: 'muted small' },
@@ -112,10 +137,7 @@ export async function buildHome() {
       await loadTasks();
       renderProgress();
       renderList();
-      toast(
-        progress.rank_min_tasks > rankBefore ? `¡Subiste de rango! Ahora eres ${progress.rank_name}` : 'Tarea completada',
-        'success',
-      );
+      celebrateCompletion(rankBefore, progress);
     } catch (error) {
       toast(error.message, 'error');
       renderList();
@@ -199,6 +221,7 @@ export async function buildHome() {
       form.reset();
       await loadTasks();
       renderList();
+      toast('La tarea fue agregada correctamente', 'success');
     } catch (error) {
       toast(error.message, 'error');
     } finally {
