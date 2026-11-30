@@ -1,7 +1,7 @@
 import { HttpError, unwrap } from '../utils/errors.js';
 
 const FIELDS =
-  'id, title, description, due_date, start_at, end_at, status, technique_id, completed_at, created_at';
+  'id, title, description, due_date, start_at, end_at, status, technique_id, difficulty, completed_at, created_at';
 const STATUSES = ['pending', 'in_progress', 'completed'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // Fecha y hora con zona horaria explícita (Z o ±hh:mm), p. ej. 2026-12-01T18:00:00-06:00
@@ -75,6 +75,14 @@ function parseInput(body, { partial }) {
       throw new HttpError(400, 'technique_id debe ser un número entero o null');
     }
     out.technique_id = body.technique_id;
+  }
+  // Dificultad: entero del 1 al 5, o null para «Sin dificultad»
+  if ('difficulty' in body) {
+    const d = body.difficulty;
+    if (d !== null && !(Number.isInteger(d) && d >= 1 && d <= 5)) {
+      throw new HttpError(400, 'difficulty debe ser un número entero del 1 al 5 o null');
+    }
+    out.difficulty = d;
   }
 
   if (partial && Object.keys(out).length === 0) {

@@ -54,6 +54,15 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
+-- Preferencias de la lista de tareas (opcionales; null = valor por defecto de la app).
+--   task_view        = 'list' (lista) o 'difficulty' (tablero por dificultad)
+--   difficulty_order = 'desc' (de mayor a menor) o 'asc' (de menor a mayor)
+-- Es seguro correrlo en una base que ya tiene usuarios: las columnas son opcionales.
+alter table public.profiles
+  add column if not exists task_view text check (task_view in ('list', 'difficulty'));
+alter table public.profiles
+  add column if not exists difficulty_order text check (difficulty_order in ('desc', 'asc'));
+
 -- ---------------------------------------------------------------------
 -- Tareas
 -- ---------------------------------------------------------------------
@@ -98,6 +107,12 @@ begin
   end if;
 end;
 $$;
+
+-- Dificultad de la tarea (opcional): número del 1 al 5. null = «Sin dificultad».
+-- Es seguro correrlo en una base que ya tiene tareas: la columna es opcional y las
+-- tareas existentes quedan en null. La dificultad no afecta a los rangos ni a la experiencia.
+alter table public.tasks
+  add column if not exists difficulty smallint check (difficulty between 1 and 5);
 
 -- completed_at lo gestiona la base de datos, no el cliente.
 create or replace function public.set_task_completed_at()

@@ -5,6 +5,8 @@ import {
   toast,
   celebrateCompletion,
   STATUS_LABELS,
+  DIFFICULTY_LEVELS,
+  difficultyLabel,
   scheduleFields,
   scheduleFormValues,
   buildSchedule,
@@ -78,8 +80,15 @@ export async function buildTask(id) {
     h('option', { value: '' }, 'Sin técnica'),
     ...techniques.map((t) => h('option', { value: t.id }, t.name)),
   );
+  const difficulty = h(
+    'select',
+    { onchange: () => flush() },
+    h('option', { value: '' }, 'Sin dificultad'),
+    ...DIFFICULTY_LEVELS.map((level) => h('option', { value: level }, difficultyLabel(level))),
+  );
   status.value = task.status;
   technique.value = String(task.technique_id ?? '');
+  difficulty.value = String(task.difficulty ?? '');
 
   // ---------- Indicador de guardado ----------
   const saveStatus = h('span', { class: 'autosave', role: 'status', 'aria-live': 'polite' });
@@ -125,6 +134,9 @@ export async function buildTask(id) {
 
     const newTechnique = technique.value ? Number(technique.value) : null;
     if (newTechnique !== (task.technique_id ?? null)) changes.technique_id = newTechnique;
+
+    const newDifficulty = difficulty.value ? Number(difficulty.value) : null;
+    if (newDifficulty !== (task.difficulty ?? null)) changes.difficulty = newDifficulty;
 
     return { changes, invalid };
   }
@@ -326,6 +338,7 @@ export async function buildTask(id) {
       ),
       schedule.el,
       h('label', { class: 'field' }, h('span', {}, 'Técnica de estudio'), technique),
+      h('label', { class: 'field' }, h('span', {}, 'Dificultad'), difficulty),
       actionsEl,
     ),
     toolEl,

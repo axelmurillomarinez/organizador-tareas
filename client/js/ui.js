@@ -25,6 +25,18 @@ export const STATUS_LABELS = {
   completed: 'Completada',
 };
 
+// Dificultad de las tareas: niveles del 1 al 5 (se guardan como número). Una tarea sin nivel tiene
+// difficulty null. Los nombres son solo para mostrar en pantalla.
+export const DIFFICULTY_LEVELS = [1, 2, 3, 4, 5];
+const DIFFICULTY_NAMES = {
+  1: 'Muy fácil',
+  2: 'Fácil',
+  3: 'Media',
+  4: 'Difícil',
+  5: 'Muy difícil',
+};
+export const difficultyLabel = (level) => (level == null ? 'Sin dificultad' : DIFFICULTY_NAMES[level]);
+
 const TOAST_MS = 3000;
 
 // Aviso breve en #toast. kind: 'info' | 'success' | 'error'. Sin sonido.

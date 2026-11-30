@@ -3,6 +3,7 @@ import { signOut } from '../auth.js';
 import { getTechniques } from '../techniques.js';
 import { h, toast, celebrateCompletion, formatDeadline, isOverdue, scheduleFields, buildSchedule } from '../ui.js';
 import { openRanksDialog } from '../ranksDialog.js';
+import { createBoard } from '../board.js';
 
 const FILTERS = [
   ['all', 'Todas'],
@@ -10,6 +11,12 @@ const FILTERS = [
   ['in_progress', 'En progreso'],
   ['completed', 'Completadas'],
 ];
+
+const VIEWS = [
+  ['list', 'Lista'],
+  ['difficulty', 'Por dificultad'],
+];
+const DEFAULT_PREFERENCES = { task_view: 'list', difficulty_order: 'desc' };
 
 const EMPTY_MESSAGES = {
   all: 'Aún no tienes tareas. Añade la primera arriba.',
@@ -20,16 +27,20 @@ const EMPTY_MESSAGES = {
 
 // Pantalla principal: rango y barra de experiencia, nueva tarea y lista de tareas.
 export async function buildHome() {
-  const [techniques, initialProgress, initialTasks] = await Promise.all([
+  const [techniques, initialProgress, initialTasks, preferences] = await Promise.all([
     getTechniques(),
     api.get('/progress'),
     api.get('/tasks'),
+    // Si las preferencias no cargan, la app abre en «Lista» y sigue funcionando
+    api.get('/preferences').catch(() => DEFAULT_PREFERENCES),
   ]);
   const techById = new Map(techniques.map((t) => [t.id, t]));
 
   let progress = initialProgress;
   let tasks = initialTasks;
   let filter = 'all';
+  let view = preferences.task_view; // 'list' | 'difficulty' (se recuerda en la cuenta)
+  let order = preferences.difficulty_order; // 'desc' (mayor a menor) | 'asc' (se recuerda en la cuenta)
 
   const progressEl = h('section', { class: 'card stack', 'aria-label': 'Tu progreso' });
   const filtersEl = h('div', { class: 'filters' });
@@ -182,11 +193,94 @@ export async function buildHome() {
   }
 
   function renderList() {
-    listEl.replaceChildren(
-      tasks.length === 0
-        ? h('p', { class: 'empty muted' }, EMPTY_MESSAGES[filter])
-        : h('ul', { class: 'tasks' }, ...tasks.map(taskItem)),
+    if (tasks.length === 0) {
+      listEl.replaceChildren(h('p', { class: 'empty muted' }, EMPTY_MESSAGES[filter]));
+    } else if (view === 'difficulty') {
+      board.update(tasks, order);
+      if (board.el.parentNode !== listEl) listEl.replaceChildren(board.el);
+    } else {
+      listEl.replaceChildren(h('ul', { class: 'tasks' }, ...tasks.map(taskItem)));
+    }
+  }
+
+  // ---------- Dificultad: tablero, cambio de nivel y preferencias ----------
+  const board = createBoard({ renderCard: taskItem, onMove: setDifficulty });
+
+  // Último nivel pedido por tarea y cola de guardado por tarea (los cambios llegan en orden)
+  const wanted = new Map();
+  const queues = new Map();
+
+  function showDifficulty(id, level) {
+    const current = tasks.find((task) => task.id === id);
+    if (!current || current.difficulty === level) return;
+    current.difficulty = level;
+    renderList();
+  }
+
+  // Al soltar una tarjeta en otra columna: se ve al instante y se guarda; si falla, vuelve.
+  async function setDifficulty(task, level) {
+    const previous = task.difficulty ?? null;
+    wanted.set(task.id, level);
+    showDifficulty(task.id, level);
+
+    const run = (queues.get(task.id) ?? Promise.resolve()).then(() =>
+      api.patch(`/tasks/${task.id}`, { difficulty: level }),
     );
+    queues.set(task.id, run.catch(() => {}));
+    try {
+      await run;
+      if (wanted.get(task.id) === level) showDifficulty(task.id, level); // por si la lista se recargó
+    } catch (error) {
+      if (wanted.get(task.id) === level) showDifficulty(task.id, previous);
+      toast(error.message, 'error');
+    } finally {
+      if (wanted.get(task.id) === level) wanted.delete(task.id);
+    }
+  }
+
+  // La vista y el sentido se guardan en la cuenta, en segundo plano y en orden
+  let savingPreferences = Promise.resolve();
+  function savePreference(change) {
+    savingPreferences = savingPreferences
+      .then(() => api.patch('/preferences', change))
+      .catch(() => toast('No se pudo guardar tu preferencia de orden', 'error'));
+  }
+
+  const viewButtons = VIEWS.map(([value, label]) =>
+    h('button', { type: 'button', class: 'segment', onclick: () => setView(value) }, label),
+  );
+  const orderButton = h('button', { type: 'button', class: 'btn btn-ghost order-btn', onclick: toggleOrder });
+  const viewBarEl = h(
+    'div',
+    { class: 'view-bar' },
+    h('div', { class: 'segmented', role: 'group', 'aria-label': 'Vista de las tareas' }, ...viewButtons),
+    orderButton,
+  );
+
+  // Se actualiza en su lugar (sin recrear los botones) para no perder el foco del teclado
+  function renderViewBar() {
+    viewButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(view === VIEWS[i][0])));
+    orderButton.hidden = view !== 'difficulty';
+    orderButton.textContent = order === 'desc' ? 'Mayor → menor' : 'Menor → mayor';
+    orderButton.setAttribute(
+      'aria-label',
+      `Invertir el orden de las columnas. Ahora van de ${order === 'desc' ? 'mayor a menor' : 'menor a mayor'}`,
+    );
+  }
+
+  function setView(value) {
+    if (value === view) return;
+    view = value;
+    renderViewBar();
+    renderList();
+    savePreference({ task_view: view });
+  }
+
+  function toggleOrder() {
+    order = order === 'desc' ? 'asc' : 'desc';
+    renderViewBar();
+    renderList();
+    savePreference({ difficulty_order: order });
   }
 
   // ---------- Nueva tarea ----------
@@ -265,12 +359,14 @@ export async function buildHome() {
     progressEl,
     form,
     filtersEl,
+    viewBarEl,
     listEl,
   );
 
   renderProgress();
   renderFilters();
+  renderViewBar();
   renderList();
 
-  return { el };
+  return { el, cleanup: () => board.destroy() };
 }
