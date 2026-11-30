@@ -14,6 +14,7 @@ import {
 import { pomodoroTool } from '../tools/pomodoro.js';
 import { notesTool } from '../tools/notes.js';
 import { cardsTool } from '../tools/cards.js';
+import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
 
 // Cada técnica de estudio tiene su herramienta
 const TOOLS = {
@@ -80,6 +81,19 @@ export async function buildTask(id) {
     h('option', { value: '' }, 'Sin técnica'),
     ...techniques.map((t) => h('option', { value: t.id }, t.name)),
   );
+  // Botón que abre el panel con la guía de la técnica elegida (desactivado con «Sin técnica»)
+  const guideButton = h(
+    'button',
+    {
+      type: 'button',
+      class: 'guide-link',
+      onclick: () => openGuidePanel(techById.get(Number(technique.value))),
+    },
+    '¿Cómo funciona?',
+  );
+  const syncGuideButton = () => (guideButton.disabled = !technique.value);
+  // Se registra después de onTechniqueChange, así ve el valor final si se cancela el cambio
+  technique.addEventListener('change', syncGuideButton);
   const difficulty = h(
     'select',
     { onchange: () => flush() },
@@ -88,6 +102,7 @@ export async function buildTask(id) {
   );
   status.value = task.status;
   technique.value = String(task.technique_id ?? '');
+  syncGuideButton();
   difficulty.value = String(task.difficulty ?? '');
 
   // ---------- Indicador de guardado ----------
@@ -337,7 +352,7 @@ export async function buildTask(id) {
         h('label', { class: 'field' }, h('span', {}, 'Estado'), status),
       ),
       schedule.el,
-      h('label', { class: 'field' }, h('span', {}, 'Técnica de estudio'), technique),
+      h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Técnica de estudio'), technique), guideButton),
       h('label', { class: 'field' }, h('span', {}, 'Dificultad'), difficulty),
       actionsEl,
     ),
@@ -355,6 +370,7 @@ export async function buildTask(id) {
       window.removeEventListener('pagehide', flushOnPageHide);
       flush(); // lo que haya quedado pendiente no se pierde al salir
       toolCleanup?.();
+      closeGuidePanel();
     },
   };
 }

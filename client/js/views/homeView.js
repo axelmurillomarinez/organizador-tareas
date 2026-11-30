@@ -4,6 +4,7 @@ import { getTechniques } from '../techniques.js';
 import { h, toast, celebrateCompletion, formatDeadline, isOverdue, scheduleFields, buildSchedule } from '../ui.js';
 import { openRanksDialog } from '../ranksDialog.js';
 import { createBoard } from '../board.js';
+import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
 
 const FILTERS = [
   ['all', 'Todas'],
@@ -299,7 +300,20 @@ export async function buildHome() {
     h('option', { value: '' }, 'Sin técnica'),
     ...techniques.map((t) => h('option', { value: t.id }, t.name)),
   );
-  const addButton = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, 'Añadir');
+  // Botón que abre el panel con la guía de la técnica elegida (desactivado con «Sin técnica»)
+  const guideButton = h(
+    'button',
+    {
+      type: 'button',
+      class: 'guide-link',
+      onclick: () => openGuidePanel(techById.get(Number(techSelect.value))),
+    },
+    '¿Cómo funciona?',
+  );
+  const syncGuideButton = () => (guideButton.disabled = !techSelect.value);
+  techSelect.addEventListener('change', syncGuideButton);
+  syncGuideButton();
+  const addButton =h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, 'Añadir');
 
   async function onCreate(event) {
     event.preventDefault();
@@ -321,6 +335,7 @@ export async function buildHome() {
       });
       form.reset();
       schedule.sync();
+      syncGuideButton();
       await loadTasks();
       renderList();
       toast('La tarea fue agregada correctamente', 'success');
@@ -340,7 +355,7 @@ export async function buildHome() {
       'div',
       { class: 'grid-2 grid-2-keep' },
       h('label', { class: 'field' }, h('span', {}, 'Fecha límite (opcional)'), dueInput),
-      h('label', { class: 'field' }, h('span', {}, 'Técnica de estudio'), techSelect),
+      h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Técnica de estudio'), techSelect), guideButton),
     ),
     schedule.el,
     addButton,
@@ -368,5 +383,11 @@ export async function buildHome() {
   renderViewBar();
   renderList();
 
-  return { el, cleanup: () => board.destroy() };
+  return {
+    el,
+    cleanup: () => {
+      board.destroy();
+      closeGuidePanel();
+    },
+  };
 }
