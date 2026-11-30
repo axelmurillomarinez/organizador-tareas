@@ -51,6 +51,14 @@ export function celebrateCompletion(rankBefore, progress) {
   launchConfetti();
 }
 
+// ---------- Fechas y horas ----------
+// La fecha límite se guarda como día ('YYYY-MM-DD') y el horario como instantes exactos (ISO).
+// Todo se muestra y se captura en la zona horaria del dispositivo de cada usuario.
+
+const pad = (n) => String(n).padStart(2, '0');
+const DAY_FORMAT = { day: 'numeric', month: 'short', year: 'numeric' };
+const TIME_FORMAT = { hour: 'numeric', minute: '2-digit' };
+
 // 'YYYY-MM-DD' → Date en hora local (evita el desfase de zona horaria de new Date('YYYY-MM-DD'))
 function parseDate(iso) {
   const [year, month, day] = iso.split('-').map(Number);
@@ -58,11 +66,99 @@ function parseDate(iso) {
 }
 
 export function formatDate(iso) {
-  return parseDate(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+  return parseDate(iso).toLocaleDateString('es-MX', DAY_FORMAT);
 }
 
-export function isOverdue(iso) {
-  const today = new Date();
+const formatDay = (date) => date.toLocaleDateString('es-MX', DAY_FORMAT);
+const formatTime = (date) => date.toLocaleTimeString('es-MX', TIME_FORMAT);
+
+// Instante ISO (lo que guarda el servidor) → valor de un campo del formulario, en hora local
+const dateValue = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const timeValue = (date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+
+// Valores de los campos (hora local) → instante ISO en UTC, como lo pide el servidor
+function localToIso(date, time) {
+  const [year, month, day] = date.split('-').map(Number);
+  const [hour, minute] = time.split(':').map(Number);
+  return new Date(year, month - 1, day, hour, minute).toISOString();
+}
+
+// Lo que muestran los campos de fecha límite y horario para una tarea del servidor.
+// Con horario, la fecha sale del instante de "Hasta" en la zona del dispositivo.
+export function scheduleFormValues(task) {
+  if (!task.end_at) return { date: task.due_date ?? '', from: '', to: '' };
+  const end = new Date(task.end_at);
+  const start = task.start_at ? new Date(task.start_at) : null;
+  return {
+    date: dateValue(end),
+    from: start ? `${dateValue(start)}T${timeValue(start)}` : '',
+    to: timeValue(end),
+  };
+}
+
+// Convierte lo escrito en el formulario a { due_date, start_at, end_at } para el servidor,
+// o devuelve { error } si el horario no tiene sentido.
+export function buildSchedule(date, from, to) {
+  const none = { due_date: null, start_at: null, end_at: null };
+  if (!date) return { value: none };
+  if (!to) {
+    if (from) return { error: 'Pon también «Hasta» para guardar el horario' };
+    return { value: { ...none, due_date: date } };
+  }
+  const end = localToIso(date, to);
+  if (!from) return { value: { due_date: date, start_at: null, end_at: end } };
+  const [fromDate, fromTime] = from.split('T');
+  const start = localToIso(fromDate, fromTime);
+  if (new Date(start) >= new Date(end)) return { error: '«Desde» debe ser antes de «Hasta»' };
+  return { value: { due_date: date, start_at: start, end_at: end } };
+}
+
+// Campos «Desde» (fecha y hora) y «Hasta» (hora) del horario. Solo se ven mientras haya una
+// fecha límite elegida en dateInput. onChange se llama cuando el usuario cambia uno de los dos.
+export function scheduleFields(dateInput, onChange = () => {}) {
+  const from = h('input', { type: 'datetime-local', onchange: onChange });
+  const to = h('input', { type: 'time', onchange: onChange });
+  const el = h(
+    'div',
+    { class: 'grid-2' },
+    h('label', { class: 'field' }, h('span', {}, 'Desde (opcional)'), from),
+    h('label', { class: 'field' }, h('span', {}, 'Hasta (opcional)'), to),
+  );
+
+  // Sin fecha límite no hay horario: se ocultan y se vacían
+  function sync() {
+    el.hidden = !dateInput.value;
+    if (!dateInput.value) {
+      from.value = '';
+      to.value = '';
+    }
+  }
+  dateInput.addEventListener('input', sync);
+  dateInput.addEventListener('change', sync);
+  sync();
+
+  return { el, from, to, sync };
+}
+
+// Cómo se ve la fecha límite de una tarea: solo el día, el día con su hora límite,
+// o el horario completo (el mismo día o de un día a otro).
+export function formatDeadline(task) {
+  if (!task.due_date) return '';
+  if (!task.end_at) return formatDate(task.due_date);
+  const end = new Date(task.end_at);
+  if (!task.start_at) return `${formatDay(end)}, ${formatTime(end)}`;
+  const start = new Date(task.start_at);
+  if (formatDay(start) === formatDay(end)) {
+    return `${formatDay(end)}, ${formatTime(start)} – ${formatTime(end)}`;
+  }
+  return `${formatDay(start)}, ${formatTime(start)} – ${formatDay(end)}, ${formatTime(end)}`;
+}
+
+// Con hora límite ("Hasta"), la tarea vence en cuanto pasa esa hora; sin ella, al terminar el día.
+export function isOverdue(task, now = new Date()) {
+  if (task.end_at) return new Date(task.end_at) < now;
+  if (!task.due_date) return false;
+  const today = new Date(now);
   today.setHours(0, 0, 0, 0);
-  return parseDate(iso) < today;
+  return parseDate(task.due_date) < today;
 }

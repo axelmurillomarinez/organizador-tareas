@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { signOut } from '../auth.js';
 import { getTechniques } from '../techniques.js';
-import { h, toast, celebrateCompletion, formatDate, isOverdue } from '../ui.js';
+import { h, toast, celebrateCompletion, formatDeadline, isOverdue, scheduleFields, buildSchedule } from '../ui.js';
 import { openRanksDialog } from '../ranksDialog.js';
 
 const FILTERS = [
@@ -175,7 +175,7 @@ export async function buildHome() {
           technique && h('span', { class: 'chip chip-accent' }, technique.name),
           task.status === 'in_progress' && h('span', { class: 'chip' }, 'En progreso'),
           task.due_date &&
-            h('span', { class: `due${!done && isOverdue(task.due_date) ? ' overdue' : ''}` }, formatDate(task.due_date)),
+            h('span', { class: `due${!done && isOverdue(task) ? ' overdue' : ''}` }, formatDeadline(task)),
         ),
       ),
     );
@@ -198,6 +198,7 @@ export async function buildHome() {
     'aria-label': 'Título de la tarea',
   });
   const dueInput = h('input', { type: 'date' });
+  const schedule = scheduleFields(dueInput);
   const techSelect = h(
     'select',
     {},
@@ -211,14 +212,21 @@ export async function buildHome() {
     const title = titleInput.value.trim();
     if (!title) return;
 
+    const when = buildSchedule(dueInput.value, schedule.from.value, schedule.to.value);
+    if (when.error) {
+      toast(when.error, 'error');
+      return;
+    }
+
     addButton.disabled = true;
     try {
       await api.post('/tasks', {
         title,
-        due_date: dueInput.value || null,
+        ...when.value,
         technique_id: techSelect.value ? Number(techSelect.value) : null,
       });
       form.reset();
+      schedule.sync();
       await loadTasks();
       renderList();
       toast('La tarea fue agregada correctamente', 'success');
@@ -240,6 +248,7 @@ export async function buildHome() {
       h('label', { class: 'field' }, h('span', {}, 'Fecha límite (opcional)'), dueInput),
       h('label', { class: 'field' }, h('span', {}, 'Técnica de estudio'), techSelect),
     ),
+    schedule.el,
     addButton,
   );
 

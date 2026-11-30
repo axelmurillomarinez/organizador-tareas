@@ -1,8 +1,42 @@
 import { HttpError, unwrap } from '../utils/errors.js';
 
-const FIELDS = 'id, title, description, due_date, status, technique_id, completed_at, created_at';
+const FIELDS =
+  'id, title, description, due_date, start_at, end_at, status, technique_id, completed_at, created_at';
 const STATUSES = ['pending', 'in_progress', 'completed'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+// Fecha y hora con zona horaria explícita (Z o ±hh:mm), p. ej. 2026-12-01T18:00:00-06:00
+const DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+// Devuelve la fecha y hora en formato ISO (UTC) o null. Rechaza formatos sin zona horaria
+// y fechas que no existen (como el 31 de febrero).
+function parseDateTime(value, name) {
+  if (value === null) return null;
+  const match = typeof value === 'string' ? DATETIME_RE.exec(value) : null;
+  const message = `${name} debe ser fecha y hora con zona horaria (ej. 2026-12-01T18:00:00-06:00) o null`;
+  if (!match || Number.isNaN(Date.parse(value))) throw new HttpError(400, message);
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  if (calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) {
+    throw new HttpError(400, message);
+  }
+  return new Date(value).toISOString();
+}
+
+// Reglas del horario entre sí. En PATCH solo se comparan los campos que llegaron;
+// lo demás lo vigila la restricción tasks_schedule_check de la base de datos.
+function checkSchedule(out, { partial }) {
+  const sent = (key) => !partial || key in out;
+  const { due_date: due = null, start_at: start = null, end_at: end = null } = out;
+  if (start && sent('end_at') && !end) {
+    throw new HttpError(400, 'start_at requiere end_at (para usar "Desde" hay que poner "Hasta")');
+  }
+  if (end && sent('due_date') && !due) {
+    throw new HttpError(400, 'end_at requiere due_date (la hora límite necesita una fecha límite)');
+  }
+  if (start && end && Date.parse(start) >= Date.parse(end)) {
+    throw new HttpError(400, 'start_at debe ser anterior a end_at');
+  }
+}
 
 // Valida el cuerpo de crear/editar una tarea. En PATCH (partial) solo valida lo que llegó.
 function parseInput(body, { partial }) {
@@ -27,6 +61,9 @@ function parseInput(body, { partial }) {
     }
     out.due_date = body.due_date;
   }
+  if ('start_at' in body) out.start_at = parseDateTime(body.start_at, 'start_at');
+  if ('end_at' in body) out.end_at = parseDateTime(body.end_at, 'end_at');
+  checkSchedule(out, { partial });
   if ('status' in body) {
     if (!STATUSES.includes(body.status)) {
       throw new HttpError(400, `status debe ser uno de: ${STATUSES.join(', ')}`);

@@ -1,6 +1,14 @@
 import { api } from '../api.js';
 import { getTechniques } from '../techniques.js';
-import { h, toast, celebrateCompletion, STATUS_LABELS } from '../ui.js';
+import {
+  h,
+  toast,
+  celebrateCompletion,
+  STATUS_LABELS,
+  scheduleFields,
+  scheduleFormValues,
+  buildSchedule,
+} from '../ui.js';
 import { pomodoroTool } from '../tools/pomodoro.js';
 import { notesTool } from '../tools/notes.js';
 import { cardsTool } from '../tools/cards.js';
@@ -52,7 +60,13 @@ export async function buildTask(id) {
     { rows: 3, placeholder: 'Detalles de la tarea (opcional)', oninput: () => scheduleSave() },
     task.description ?? '',
   );
-  const due = h('input', { type: 'date', value: task.due_date ?? '', onchange: () => flush() });
+  // Fecha límite y horario (Desde / Hasta) se muestran en la zona horaria del dispositivo
+  const shown = scheduleFormValues(task);
+  const due = h('input', { type: 'date', value: shown.date, onchange: () => flush() });
+  const schedule = scheduleFields(due, () => flush());
+  schedule.from.value = shown.from;
+  schedule.to.value = shown.to;
+  schedule.sync();
   const status = h(
     'select',
     { onchange: onStatusChange },
@@ -86,20 +100,25 @@ export async function buildTask(id) {
   // Compara el formulario con lo que tiene el servidor y devuelve solo lo que cambió.
   function pendingChanges() {
     const changes = {};
-    let titleError = null;
+    let invalid = null; // motivo por el que algo del formulario no se puede guardar
 
     const newTitle = title.value.trim();
     if (newTitle !== task.title) {
-      if (!newTitle) titleError = 'Título obligatorio';
-      else if (newTitle.length > 200) titleError = 'Máximo 200 caracteres';
+      if (!newTitle) invalid = 'Título obligatorio';
+      else if (newTitle.length > 200) invalid = 'Máximo 200 caracteres';
       else changes.title = newTitle;
     }
 
     const newDescription = description.value.trim() || null;
     if (newDescription !== (task.description ?? null)) changes.description = newDescription;
 
-    const newDue = due.value || null;
-    if (newDue !== (task.due_date ?? null)) changes.due_date = newDue;
+    // Fecha límite y horario se guardan juntos: la base de datos los valida entre sí.
+    const onServer = scheduleFormValues(task);
+    if (due.value !== onServer.date || schedule.from.value !== onServer.from || schedule.to.value !== onServer.to) {
+      const when = buildSchedule(due.value, schedule.from.value, schedule.to.value);
+      if (when.error) invalid ??= when.error;
+      else Object.assign(changes, when.value);
+    }
 
     // «Completada» no se guarda por aquí: se completa con /complete (aviso, confeti y rango).
     if (status.value !== task.status && status.value !== 'completed') changes.status = status.value;
@@ -107,7 +126,7 @@ export async function buildTask(id) {
     const newTechnique = technique.value ? Number(technique.value) : null;
     if (newTechnique !== (task.technique_id ?? null)) changes.technique_id = newTechnique;
 
-    return { changes, titleError };
+    return { changes, invalid };
   }
 
   // Al escribir: guarda cuando pasa AUTOSAVE_MS sin que se vuelva a escribir.
@@ -147,11 +166,12 @@ export async function buildTask(id) {
       // Nunca se mezcla con un /complete en curso (podría devolver un estado viejo)
       if (completing) await completing.catch(() => {});
 
-      const { changes, titleError } = pendingChanges();
+      const { changes, invalid } = pendingChanges();
       if (Object.keys(changes).length === 0) {
-        if (titleError) setSaveStatus('invalid', titleError);
+        if (invalid) setSaveStatus('invalid', invalid);
         else if (didSave) setSaveStatus('saved');
-        return !titleError;
+        else if (saveStatus.classList.contains('is-invalid')) setSaveStatus('idle'); // ya se corrigió
+        return !invalid;
       }
 
       setSaveStatus('saving');
@@ -304,6 +324,7 @@ export async function buildTask(id) {
         h('label', { class: 'field' }, h('span', {}, 'Fecha límite'), due),
         h('label', { class: 'field' }, h('span', {}, 'Estado'), status),
       ),
+      schedule.el,
       h('label', { class: 'field' }, h('span', {}, 'Técnica de estudio'), technique),
       actionsEl,
     ),

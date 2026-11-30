@@ -76,6 +76,29 @@ create table if not exists public.tasks (
 
 create index if not exists tasks_user_status_idx on public.tasks (user_id, status);
 
+-- Horario de la tarea (opcional). due_date sigue siendo la fecha límite.
+--   end_at   = hora límite (el instante exacto en que vence)
+--   start_at = inicio del horario (puede ser de un día anterior a due_date)
+-- Es seguro correrlo en una base que ya tiene tareas: las columnas son opcionales y
+-- las tareas existentes quedan con start_at / end_at en null.
+alter table public.tasks add column if not exists start_at timestamptz;
+alter table public.tasks add column if not exists end_at   timestamptz;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'tasks_schedule_check' and conrelid = 'public.tasks'::regclass
+  ) then
+    alter table public.tasks add constraint tasks_schedule_check check (
+      (start_at is null or end_at is not null)                -- «Desde» necesita «Hasta»
+      and (start_at is null or end_at is null or start_at < end_at)
+      and (end_at is null or due_date is not null)            -- «Hasta» necesita fecha límite
+    );
+  end if;
+end;
+$$;
+
 -- completed_at lo gestiona la base de datos, no el cliente.
 create or replace function public.set_task_completed_at()
 returns trigger
