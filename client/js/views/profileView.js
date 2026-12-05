@@ -1,0 +1,141 @@
+import { api } from '../api.js';
+import { userMessage } from '../errors.js';
+import { h, toast } from '../ui.js';
+import { createNavMenu } from '../nav.js';
+import { AVATARS, avatarEmoji, avatarLabel } from '../avatars.js';
+
+// Pantalla de perfil: avatar y apodo. Se guarda con el botón «Guardar» (no hay guardado automático).
+// Aquí nunca se usa el correo ni display_name: el único nombre de la persona es su apodo.
+export async function buildProfile() {
+  let saved = await api.get('/profile'); // { nickname, avatar } (si falla, main.js ofrece «Reintentar»)
+  let avatar = saved.avatar;
+  let saving = false;
+
+  // ---------- Vista previa ----------
+  const previewAvatar = h('span', { class: 'avatar avatar-lg', 'aria-hidden': 'true' });
+  const previewName = h('p', { class: 'profile-preview-name' });
+  const previewHint = h('p', { class: 'muted small' });
+
+  function renderPreview() {
+    const nickname = input.value.trim();
+    previewAvatar.textContent = avatarEmoji(avatar);
+    previewName.textContent = nickname || 'Sin apodo';
+    previewName.classList.toggle('muted', !nickname);
+    previewHint.textContent = avatarLabel(avatar);
+  }
+
+  // ---------- Avatar ----------
+  const options = AVATARS.map(({ key, emoji, label }) => {
+    const radio = h('input', {
+      type: 'radio',
+      name: 'avatar',
+      value: key,
+      checked: key === avatar,
+      'aria-label': label,
+      onchange: () => {
+        avatar = key;
+        update();
+      },
+    });
+    return h('label', { class: 'avatar-option', title: label }, radio, h('span', { class: 'avatar-face', 'aria-hidden': 'true' }, emoji));
+  });
+  const picker = h(
+    'fieldset',
+    { class: 'avatar-picker' },
+    h('legend', {}, 'Avatar'),
+    h('div', { class: 'avatar-grid' }, ...options),
+  );
+
+  // ---------- Apodo ----------
+  const input = h('input', {
+    type: 'text',
+    id: 'nickname',
+    maxlength: 20,
+    autocomplete: 'off',
+    autocapitalize: 'words',
+    spellcheck: 'false',
+    'aria-describedby': 'nickname-hint nickname-error',
+    value: saved.nickname ?? '',
+    oninput: () => {
+      clearError();
+      update();
+    },
+  });
+  const error = h('p', { class: 'form-error', id: 'nickname-error', role: 'alert', hidden: true });
+
+  function showError(message) {
+    error.textContent = message;
+    error.hidden = false;
+  }
+  function clearError() {
+    error.textContent = '';
+    error.hidden = true;
+  }
+
+  // ---------- Guardar ----------
+  const saveButton = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, 'Guardar');
+
+  const isDirty = () => input.value !== (saved.nickname ?? '') || avatar !== saved.avatar;
+
+  function update() {
+    renderPreview();
+    saveButton.disabled = saving || !isDirty();
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    if (saving || !isDirty()) return;
+    const sent = input.value;
+    const body = {};
+    if (sent !== (saved.nickname ?? '')) body.nickname = sent;
+    if (avatar !== saved.avatar) body.avatar = avatar;
+
+    saving = true;
+    saveButton.textContent = 'Guardando…';
+    update();
+    clearError();
+    try {
+      saved = await api.patch('/profile', body);
+      // El servidor limpia el apodo (espacios de más): se muestra tal como quedó, salvo que la
+      // persona ya haya seguido escribiendo mientras se guardaba (entonces se respeta lo nuevo)
+      if (input.value === sent) input.value = saved.nickname ?? '';
+      toast('Perfil guardado', 'success');
+    } catch (err) {
+      showError(userMessage(err));
+    } finally {
+      saving = false;
+      saveButton.textContent = 'Guardar';
+      update();
+    }
+  }
+
+  // ---------- Armado de la pantalla ----------
+  const nav = createNavMenu();
+  const form = h(
+    'form',
+    { class: 'card stack', novalidate: true, onsubmit: save },
+    h('div', { class: 'profile-preview' }, previewAvatar, h('div', {}, previewName, previewHint)),
+    picker,
+    h(
+      'div',
+      { class: 'field' },
+      h('label', { for: 'nickname' }, 'Apodo (opcional)'),
+      input,
+      h('p', { class: 'muted small', id: 'nickname-hint' }, 'De 2 a 20 caracteres: letras, números, espacios y los signos _ . -'),
+      error,
+    ),
+    saveButton,
+  );
+
+  const el = h(
+    'div',
+    { class: 'view' },
+    h('header', { class: 'topbar' }, h('a', { class: 'back', href: '#/' }, '← Mis tareas'), nav.el),
+    h('h1', {}, 'Tu perfil'),
+    form,
+  );
+
+  update();
+
+  return { el, cleanup: () => nav.destroy() };
+}

@@ -4,6 +4,7 @@ import { initAuth, getSession, onAuthChange, signOut } from './auth.js';
 import { buildAuth } from './views/authView.js';
 import { buildHome } from './views/homeView.js';
 import { buildTask } from './views/taskView.js';
+import { buildProfile } from './views/profileView.js';
 import { resumeFocus, clearFocus } from './focus.js';
 
 const app = document.getElementById('app');
@@ -42,7 +43,9 @@ async function route() {
       view = buildAuth();
     } else {
       const match = location.hash.match(/^#\/task\/([\w-]+)$/);
-      view = match ? await buildTask(match[1]) : await buildHome();
+      if (match) view = await buildTask(match[1]);
+      else if (location.hash === '#/profile') view = await buildProfile();
+      else view = await buildHome();
     }
     // Si mientras cargaba el usuario navegó a otra pantalla, se descarta esta
     if (run !== routeRun) {

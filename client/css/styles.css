@@ -371,13 +371,23 @@ textarea {
 
 .rank-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
 }
 .rank-name {
   font-size: 1.5rem;
   color: var(--accent);
+}
+.rank-lead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.profile-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 /* El nombre del rango es un botón: abre la ventana con todos los rangos */
 .rank-btn {
@@ -395,6 +405,101 @@ textarea {
 }
 .rank-btn:hover {
   color: var(--accent-strong);
+}
+
+/* ---------- Perfil: avatar y apodo ---------- */
+.avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  font-size: 1.6rem;
+  line-height: 1;
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+.avatar-lg {
+  width: 72px;
+  height: 72px;
+  font-size: 2.4rem;
+}
+.profile-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.profile-preview-name {
+  font-size: 1.125rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.avatar-picker {
+  min-width: 0;
+  padding: 0;
+  margin-right: 0;
+  margin-left: 0;
+  border: 0;
+}
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.avatar-picker legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.avatar-option {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+/* El radio queda oculto a la vista pero sigue siendo el control (teclado y lector de pantalla) */
+.avatar-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+  opacity: 0;
+}
+.avatar-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  font-size: 1.75rem;
+  line-height: 1;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: 12px;
+}
+.avatar-option:hover .avatar-face {
+  background: var(--accent-soft);
+}
+.avatar-option input:checked + .avatar-face {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.avatar-option input:focus-visible + .avatar-face {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.form-error {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--danger);
 }
 
 /* ---------- Ventana de rangos ---------- */

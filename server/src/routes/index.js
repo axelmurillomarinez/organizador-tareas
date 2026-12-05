@@ -7,6 +7,7 @@ import techniquesRouter from './techniques.js';
 import progressRouter from './progress.js';
 import ranksRouter from './ranks.js';
 import preferencesRouter from './preferences.js';
+import profileRouter from './profile.js';
 
 const router = Router();
 
@@ -29,5 +30,6 @@ router.use('/techniques', techniquesRouter);
 router.use('/progress', progressRouter);
 router.use('/ranks', ranksRouter);
 router.use('/preferences', preferencesRouter);
+router.use('/profile', profileRouter);
 
 export default router;

@@ -28,6 +28,8 @@ create table if not exists public.study_techniques (
 -- ---------------------------------------------------------------------
 create table if not exists public.profiles (
   id           uuid primary key references auth.users (id) on delete cascade,
+  -- OJO: se llena con la parte del correo antes de la @. La app no lo usa: nunca lo muestres
+  -- ni lo copies a tablas que vean otras personas. El nombre público es public_profiles.nickname.
   display_name text,
   created_at   timestamptz not null default now()
 );
@@ -62,6 +64,39 @@ alter table public.profiles
   add column if not exists task_view text check (task_view in ('list', 'difficulty'));
 alter table public.profiles
   add column if not exists difficulty_order text check (difficulty_order in ('desc', 'asc'));
+
+-- ---------------------------------------------------------------------
+-- Perfil público: apodo y avatar
+-- ---------------------------------------------------------------------
+-- Es lo único que otras personas podrán llegar a ver de un usuario (las fases de amigos y
+-- grupos agregarán políticas de lectura). Hoy solo lo ve su dueño. NO copies aquí
+-- display_name ni nada privado. La fila se crea al guardar el perfil por primera vez.
+--   nickname = apodo; null = sin apodo. 2 a 20 caracteres: letras (con acentos del español y
+--              otras lenguas latinas), números, espacios y _ . -; sin espacios al inicio, al
+--              final ni dobles; con al menos una letra o número; un punto no puede ir seguido
+--              de dos letras (evita enlaces como sitio.com). Sin @, /, <, >, emojis ni
+--              caracteres de control o invisibles.
+--   avatar   = clave del avatar (zorro, panda…); null = el de por defecto. La lista de claves
+--              vive en la app (client/js/avatars.js); aquí solo se revisa el formato.
+-- Las reglas se exigen aquí y no solo en el servidor porque el navegador puede escribir directo
+-- a Supabase con su sesión.
+create table if not exists public.public_profiles (
+  user_id    uuid primary key references public.profiles (id) on delete cascade,
+  nickname   text,
+  avatar     text,
+  created_at timestamptz not null default now(),
+  constraint public_profiles_nickname_check check (
+    nickname is null or (
+      char_length(nickname) between 2 and 20
+      and nickname = btrim(nickname)
+      and nickname !~ '  '
+      and nickname ~ '^[A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF\u0100-\u017F _.-]+$'
+      and nickname ~ '[A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF\u0100-\u017F]'
+      and nickname !~* '\.[a-z]{2}'
+    )
+  ),
+  constraint public_profiles_avatar_check check (avatar is null or avatar ~ '^[a-z0-9_]{1,24}$')
+);
 
 -- ---------------------------------------------------------------------
 -- Tareas
@@ -242,6 +277,7 @@ left join lateral (
 alter table public.ranks             enable row level security;
 alter table public.study_techniques  enable row level security;
 alter table public.profiles          enable row level security;
+alter table public.public_profiles   enable row level security;
 alter table public.tasks             enable row level security;
 alter table public.pomodoro_sessions enable row level security;
 alter table public.study_notes       enable row level security;
@@ -266,6 +302,28 @@ create policy "profiles_update_own" on public.profiles
   for update to authenticated
   using (id = (select auth.uid()))
   with check (id = (select auth.uid()));
+
+-- Perfil público: hoy cada usuario ve y edita solo el suyo (no se borra a mano: se borra con la cuenta)
+drop policy if exists "public_profiles_select_own" on public.public_profiles;
+create policy "public_profiles_select_own" on public.public_profiles
+  for select to authenticated using (user_id = (select auth.uid()));
+
+drop policy if exists "public_profiles_insert_own" on public.public_profiles;
+create policy "public_profiles_insert_own" on public.public_profiles
+  for insert to authenticated with check (user_id = (select auth.uid()));
+
+drop policy if exists "public_profiles_update_own" on public.public_profiles;
+create policy "public_profiles_update_own" on public.public_profiles
+  for update to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+-- Permisos de public_profiles: se quita todo y se da solo lo necesario, así queda igual en
+-- cualquier proyecto de Supabase. Se puede editar únicamente nickname y avatar.
+revoke all on public.public_profiles from anon, authenticated;
+grant select on public.public_profiles to authenticated;
+grant insert (user_id, nickname, avatar) on public.public_profiles to authenticated;
+grant update (nickname, avatar) on public.public_profiles to authenticated;
 
 -- Tablas de datos del usuario
 drop policy if exists "tasks_own" on public.tasks;

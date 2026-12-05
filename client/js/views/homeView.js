@@ -6,6 +6,7 @@ import { createBoard } from '../board.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
 import { createNavMenu } from '../nav.js';
 import { stopFocusIf } from '../focus.js';
+import { DEFAULT_PROFILE, avatarEmoji } from '../avatars.js';
 
 const FILTERS = [
   ['all', 'Todas'],
@@ -29,12 +30,14 @@ const EMPTY_MESSAGES = {
 
 // Pantalla principal: rango y barra de experiencia, nueva tarea y lista de tareas.
 export async function buildHome() {
-  const [techniques, initialProgress, initialTasks, preferences] = await Promise.all([
+  const [techniques, initialProgress, initialTasks, preferences, profile] = await Promise.all([
     getTechniques(),
     api.get('/progress'),
     api.get('/tasks'),
     // Si las preferencias no cargan, la app abre en «Lista» y sigue funcionando
     api.get('/preferences').catch(() => DEFAULT_PREFERENCES),
+    // Lo mismo con el perfil: si no carga, se muestra el avatar por defecto y sin apodo
+    api.get('/profile').catch(() => DEFAULT_PROFILE),
   ]);
   const techById = new Map(techniques.map((t) => [t.id, t]));
 
@@ -68,17 +71,23 @@ export async function buildHome() {
         { class: 'rank-row' },
         h(
           'div',
-          {},
-          h('p', { class: 'eyebrow' }, 'Tu rango'),
+          { class: 'rank-lead' },
+          h('span', { class: 'avatar', 'aria-hidden': 'true' }, avatarEmoji(profile.avatar)),
           h(
-            'h2',
-            { class: 'rank-name' },
+            'div',
+            {},
+            profile.nickname && h('p', { class: 'profile-name' }, profile.nickname),
+            h('p', { class: 'eyebrow' }, 'Tu rango'),
             h(
-              'button',
-              { type: 'button', class: 'rank-btn', 'aria-haspopup': 'dialog', onclick: showRanks },
-              progress.rank_name,
-              h('span', { 'aria-hidden': 'true' }, ' ›'),
-              h('span', { class: 'sr-only' }, ': ver todos los rangos'),
+              'h2',
+              { class: 'rank-name' },
+              h(
+                'button',
+                { type: 'button', class: 'rank-btn', 'aria-haspopup': 'dialog', onclick: showRanks },
+                progress.rank_name,
+                h('span', { 'aria-hidden': 'true' }, ' ›'),
+                h('span', { class: 'sr-only' }, ': ver todos los rangos'),
+              ),
             ),
           ),
         ),

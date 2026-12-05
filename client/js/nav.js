@@ -4,7 +4,10 @@ import { signOut } from './auth.js';
 
 // Entradas del menú. Para agregar una pantalla nueva, suma una línea aquí: { label, href }.
 // «Salir» no está en la lista porque es una acción, no una pantalla: siempre va al final.
-export const NAV_ITEMS = [{ label: 'Inicio', href: '#/' }];
+export const NAV_ITEMS = [
+  { label: 'Inicio', href: '#/' },
+  { label: 'Perfil', href: '#/profile' },
+];
 
 let menuCount = 0; // para dar un id distinto a cada menú
 
