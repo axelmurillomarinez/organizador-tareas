@@ -9,6 +9,7 @@ import ranksRouter from './ranks.js';
 import preferencesRouter from './preferences.js';
 import profileRouter from './profile.js';
 import onlineRouter from './online.js';
+import groupsRouter from './groups.js';
 import accountRouter from './account.js';
 
 const router = Router();
@@ -34,6 +35,7 @@ router.use('/ranks', ranksRouter);
 router.use('/preferences', preferencesRouter);
 router.use('/profile', profileRouter);
 router.use('/online', onlineRouter);
+router.use('/groups', groupsRouter);
 router.use('/account', accountRouter);
 
 export default router;

@@ -1,8 +1,10 @@
 import { HttpError, fromSupabase } from '../utils/errors.js';
 import { DEFAULT_AVATAR } from './profile.service.js';
 
-// Modo online: amigos por código, bloqueos y borrado de la cuenta.
-// Todo pasa por funciones de la base de datos (db/schema.sql, sección «Amigos online»): las tablas
+// Modo online: amigos por código o enlace de invitación, bloqueos, reportes y borrado de la cuenta
+// (los grupos están en groups.service.js, que usa los mismos ayudantes de aquí).
+// Todo pasa por funciones de la base de datos (db/schema.sql, secciones «Amigos online» e
+// «Invitaciones por enlace, reportes y grupos o clases»): las tablas
 // no se pueden leer ni escribir directamente. Lo único que se ve de otra persona es su apodo, su
 // avatar y el nombre de su rango. NUNCA devuelvas aquí el correo, display_name ni tareas.
 
@@ -10,7 +12,7 @@ import { DEFAULT_AVATAR } from './profile.service.js';
 // client/js/privacyNotice.js (hay una prueba que lo comprueba) y, en la base, enable_online exige
 // al menos MIN_AGE años.
 export const MIN_AGE = 13;
-export const NOTICE_VERSION = 1;
+export const NOTICE_VERSION = 2;
 export const CONFIRM_WORD = 'BORRAR';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,15 +37,31 @@ const REASONS = {
   friend_limit: [409, 'Llegaste al máximo de 50 amigos'],
   unavailable: [409, 'No se pudo completar la acción con esa persona'],
   not_found: [404, 'No se encontró: puede que ya haya cambiado. Actualiza la pantalla'],
+  // Invitaciones por enlace
+  bad_token: [404, 'Este enlace no es válido. Pídele a tu amigo que te mande uno nuevo'],
+  invite_closed: [410, 'Este enlace ya no sirve: caducó, se canceló o ya lo usó el máximo de personas. Pídele uno nuevo'],
+  own_invite: [400, 'Ese es tu propio enlace de invitación'],
+  already_used: [409, 'Ya usaste este enlace. Pídele uno nuevo o envíale una solicitud con su código'],
+  // Reportes
+  bad_reason: [400, 'Elige un motivo de la lista'],
+  reports_limit: [409, 'Ya enviaste muchos reportes hoy (máximo 10 cada 24 horas). Inténtalo más tarde'],
+  // Grupos
+  bad_name: [400, 'El nombre del grupo debe tener entre 1 y 40 caracteres'],
+  name_not_allowed: [400, 'Ese nombre no está permitido. Elige otro'],
+  too_many_created: [409, 'Ya creaste 3 grupos (el máximo). Sal de alguno para crear otro'],
+  too_many_groups: [409, 'Ya estás en 5 grupos (el máximo). Sal de alguno para entrar a otro'],
+  group_full: [409, 'Ese grupo ya está lleno (máximo 40 personas)'],
+  already_member: [409, 'Ya estás en ese grupo'],
 };
 
-function failure(reason) {
-  const [status, message] = REASONS[reason] ?? [500, 'No se pudo completar la acción'];
+// overrides: mensajes propios para una llamada en concreto (por ejemplo, «bad_code» de un grupo)
+function failure(reason, overrides = {}) {
+  const [status, message] = overrides[reason] ?? REASONS[reason] ?? [500, 'No se pudo completar la acción'];
   return new HttpError(status, message);
 }
 
 // Llama a una función de la base de datos con la sesión de la persona.
-async function rpc(db, name, args) {
+export async function rpc(db, name, args) {
   const { data, error } = await db.rpc(name, args);
   if (error) {
     if (error.code === '28000') throw new HttpError(401, 'Tu sesión ya no es válida. Inicia sesión de nuevo');
@@ -53,9 +71,9 @@ async function rpc(db, name, args) {
 }
 
 // Las funciones que modifican devuelven { ok: true, ... } o { ok: false, reason }.
-async function rpcAction(db, name, args) {
+export async function rpcAction(db, name, args, overrides) {
   const result = await rpc(db, name, args);
-  if (result?.ok !== true) throw failure(result?.reason);
+  if (result?.ok !== true) throw failure(result?.reason, overrides);
   return result;
 }
 
@@ -66,9 +84,9 @@ const stateOf = (row) => ({
   notice_version: row?.notice_version ?? null,
 });
 
-const withAvatar = (row) => ({ ...row, avatar: row.avatar ?? DEFAULT_AVATAR });
+export const withAvatar = (row) => ({ ...row, avatar: row.avatar ?? DEFAULT_AVATAR });
 
-function assertId(id) {
+export function assertId(id) {
   if (typeof id !== 'string' || !UUID.test(id)) throw new HttpError(400, 'Identificador con formato inválido');
   return id;
 }
@@ -166,6 +184,57 @@ export async function listBlocks(db) {
 
 export async function unblockUser(db, blockId) {
   await rpcAction(db, 'unblock_user', { p_block_id: assertId(blockId) });
+  return { ok: true };
+}
+
+// ---------- Invitaciones por enlace ----------
+
+// El token viaja en el cuerpo de la petición (no en la URL) para que no quede en los registros del servidor.
+const TOKEN = /^[0-9a-fA-F]{32}$/;
+function cleanToken(value) {
+  const token = typeof value === 'string' ? value.trim() : '';
+  if (!TOKEN.test(token)) throw new HttpError(400, 'El enlace de invitación no es válido');
+  return token.toLowerCase();
+}
+
+// Motivos de un reporte (los mismos que acepta la base de datos y que ofrece la pantalla).
+export const REPORT_REASONS = ['offensive_nickname', 'harassment', 'spam', 'impersonation', 'other'];
+export function cleanReason(value) {
+  if (typeof value !== 'string' || !REPORT_REASONS.includes(value)) throw failure('bad_reason');
+  return value;
+}
+
+// Devuelve el enlace activo de la persona o crea uno (7 días, hasta 5 personas).
+export async function ensureInvite(db) {
+  const result = await rpcAction(db, 'ensure_friend_invite', {});
+  return { token: result.token, expires_at: result.expires_at, max_uses: result.max_uses, uses: result.uses };
+}
+
+export async function revokeInvite(db) {
+  await rpcAction(db, 'revoke_friend_invite', {});
+  return { ok: true };
+}
+
+// Quién invita, para mostrarlo antes de aceptar.
+export async function previewInvite(db, body = {}) {
+  const result = await rpcAction(db, 'preview_friend_invite', { p_token: cleanToken(body.token) });
+  return {
+    nickname: result.nickname ?? null,
+    avatar: result.avatar ?? DEFAULT_AVATAR,
+    already_friends: result.already_friends === true,
+  };
+}
+
+export async function acceptInvite(db, body = {}) {
+  const result = await rpcAction(db, 'accept_friend_invite', { p_token: cleanToken(body.token) });
+  return { id: result.id, nickname: result.nickname ?? null, avatar: result.avatar ?? DEFAULT_AVATAR };
+}
+
+// ---------- Reportes ----------
+
+// Reporta a un amigo. body: { reason }. Solo lo ve quien administra la base de datos.
+export async function reportFriend(db, friendshipId, body = {}) {
+  await rpcAction(db, 'report_friend', { p_friendship_id: assertId(friendshipId), p_reason: cleanReason(body.reason) });
   return { ok: true };
 }
 

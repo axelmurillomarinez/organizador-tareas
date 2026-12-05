@@ -3,7 +3,8 @@ import { signIn, signUp, authErrorMessage } from '../auth.js';
 
 // Pantalla de inicio de sesión / registro (correo y contraseña).
 // onUseLocal: entra sin cuenta (los datos se quedan en este dispositivo). Si falla, lanza un error con mensaje.
-export function buildAuth({ onUseLocal } = {}) {
+// notice: texto opcional arriba del formulario (por ejemplo, cuando llegas desde un enlace de invitación).
+export function buildAuth({ onUseLocal, notice = null } = {}) {
   const el = h('div', { class: 'auth' });
   let mode = 'login'; // 'login' | 'register'
 
@@ -75,6 +76,7 @@ export function buildAuth({ onUseLocal } = {}) {
         h('h1', {}, 'Organizador de tareas'),
         h('p', { class: 'muted' }, 'Organiza tus tareas y estudia con método.'),
       ),
+      notice && h('p', { class: 'card invite-notice', role: 'status' }, notice),
       h(
         'form',
         { class: 'card stack', onsubmit: onSubmit },

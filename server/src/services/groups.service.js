@@ -1,0 +1,94 @@
+import { HttpError } from '../utils/errors.js';
+import { DEFAULT_AVATAR } from './profile.service.js';
+import { rpc, rpcAction, assertId, cleanReason, sortByNickname } from './online.service.js';
+
+// Grupos o clases. Todo pasa por funciones de la base de datos (db/schema.sql, sección
+// «Invitaciones por enlace, reportes y grupos o clases»). Entre miembros solo se ve el apodo, el
+// avatar y el nombre de rango; nunca el correo, display_name ni las tareas. Los ids que salen son
+// los de la fila del grupo o del miembro, nunca el de la persona. El código del grupo solo se
+// devuelve al creador.
+
+const CODE_LENGTH = 8;
+const MAX_CODE_INPUT = 40;
+const MAX_NAME_INPUT = 200; // la base de datos acepta hasta 40; más de esto ni se envía
+
+const collator = new Intl.Collator('es', { sensitivity: 'base' });
+
+// Mensajes propios de los grupos (los demás motivos usan los de online.service.js)
+const GROUP_REASONS = {
+  bad_code: [404, 'No encontramos un grupo con ese código. Revísalo e inténtalo de nuevo'],
+};
+
+export async function listGroups(db) {
+  const data = await rpc(db, 'list_groups', {});
+  return (data ?? [])
+    .map((g) => ({
+      id: g.id,
+      name: g.name,
+      is_creator: g.is_creator === true,
+      code: g.is_creator === true ? (g.code ?? null) : null,
+      member_count: g.member_count ?? 0,
+    }))
+    .sort((a, b) => collator.compare(a.name, b.name) || a.id.localeCompare(b.id));
+}
+
+// body: { name }
+export async function createGroup(db, body = {}) {
+  if (typeof body.name !== 'string' || body.name.length > MAX_NAME_INPUT) {
+    throw new HttpError(400, 'El nombre del grupo debe tener entre 1 y 40 caracteres');
+  }
+  const result = await rpcAction(db, 'create_group', { p_name: body.name });
+  return { id: result.id, name: result.name, code: result.code };
+}
+
+// body: { code } con el código del grupo, con o sin guion y en mayúsculas o minúsculas.
+export async function joinGroup(db, body = {}) {
+  if (typeof body.code !== 'string') throw new HttpError(400, 'Escribe el código del grupo');
+  if (body.code.length > MAX_CODE_INPUT) throw new HttpError(400, `El código tiene ${CODE_LENGTH} caracteres`);
+  const code = body.code.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (code.length !== CODE_LENGTH) throw new HttpError(400, `El código tiene ${CODE_LENGTH} caracteres`);
+  const result = await rpcAction(db, 'join_group', { p_code: code }, GROUP_REASONS);
+  return { id: result.id, name: result.name };
+}
+
+// Miembros: primero el creador, luego el resto por orden alfabético (sin apodo, al final).
+export async function listMembers(db, groupId) {
+  const result = await rpcAction(db, 'list_group_members', { p_group_id: assertId(groupId) });
+  const members = (result.members ?? []).map((m) => ({
+    id: m.id,
+    nickname: m.nickname ?? null,
+    avatar: m.avatar ?? DEFAULT_AVATAR,
+    rank_id: m.rank_id ?? null,
+    rank_name: m.rank_name ?? null,
+    is_creator: m.is_creator === true,
+    is_me: m.is_me === true,
+  }));
+  const sorted = sortByNickname(members);
+  return [...sorted.filter((m) => m.is_creator), ...sorted.filter((m) => !m.is_creator)];
+}
+
+export async function leaveGroup(db, groupId) {
+  const result = await rpcAction(db, 'leave_group', { p_group_id: assertId(groupId) });
+  return { ok: true, group_deleted: result.group_deleted === true };
+}
+
+export async function regenerateGroupCode(db, groupId) {
+  const result = await rpcAction(db, 'regenerate_group_code', { p_group_id: assertId(groupId) });
+  return { code: result.code };
+}
+
+export async function expelMember(db, memberId) {
+  await rpcAction(db, 'expel_member', { p_member_id: assertId(memberId) });
+  return { ok: true };
+}
+
+export async function blockMember(db, memberId) {
+  await rpcAction(db, 'block_group_member', { p_member_id: assertId(memberId) });
+  return { ok: true };
+}
+
+// body: { reason }
+export async function reportMember(db, memberId, body = {}) {
+  await rpcAction(db, 'report_group_member', { p_member_id: assertId(memberId), p_reason: cleanReason(body.reason) });
+  return { ok: true };
+}

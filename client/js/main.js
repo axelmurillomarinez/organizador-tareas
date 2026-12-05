@@ -7,6 +7,8 @@ import { buildTask } from './views/taskView.js';
 import { buildProfile } from './views/profileView.js';
 import { buildFriends } from './views/friendsView.js';
 import { buildDevice } from './views/deviceView.js';
+import { buildJoin, buildJoinLocal } from './views/joinView.js';
+import { TOKEN_PATTERN, savePendingInvite, clearPendingInvite, takePendingInvite } from './invite.js';
 import { resumeFocus, clearFocus } from './focus.js';
 import { LOCAL_MODE, LOCAL_USER_ID, enterLocalMode } from './local/mode.js';
 
@@ -16,6 +18,7 @@ let loggedIn = false;
 let booted = false;
 let routeRun = 0; // identifica la navegación más reciente
 let cleanup = null; // limpieza de la vista actual (temporizadores, etc.)
+const INVITE_NOTICE = 'Te invitaron a ser amigo en Organizador de tareas. Inicia sesión o crea una cuenta y podrás aceptar la invitación.';
 
 // Entrar sin cuenta desde la pantalla de error (por ejemplo, si no hay internet al abrir la app)
 async function useLocal(event) {
@@ -69,13 +72,28 @@ async function route() {
 
   try {
     let view;
+    // Enlace o QR de invitación: #/join/<enlace de 32 letras y números>
+    const join = location.hash.match(/^#\/join\/([0-9a-fA-F]{32})$/);
+    const invite = join && TOKEN_PATTERN.test(join[1]) ? join[1].toLowerCase() : null;
     if (!loggedIn) {
-      view = buildAuth({ onUseLocal: enterLocalMode });
+      // Sin sesión se guarda la invitación para retomarla al entrar o al crear la cuenta
+      if (invite) savePendingInvite(invite);
+      view = buildAuth({ onUseLocal: enterLocalMode, notice: invite ? INVITE_NOTICE : null });
+    } else if (invite) {
+      clearPendingInvite(); // ya se está viendo: no se vuelve a abrir sola
+      view = LOCAL_MODE ? buildJoinLocal(invite) : await buildJoin(invite);
     } else {
+      // Recién iniciada la sesión, si había una invitación guardada se abre ahora (una sola vez)
+      const pending = LOCAL_MODE ? null : takePendingInvite();
+      if (pending) {
+        location.replace(`#/join/${pending}`); // dispara route() de nuevo
+        return;
+      }
       const match = location.hash.match(/^#\/task\/([\w-]+)$/);
       if (match) view = await buildTask(match[1]);
       else if (location.hash === '#/profile') view = await buildProfile();
-      else if (location.hash === '#/friends' && !LOCAL_MODE) view = await buildFriends();
+      else if (!LOCAL_MODE && location.hash === '#/friends') view = await buildFriends('friends');
+      else if (!LOCAL_MODE && location.hash === '#/friends/groups') view = await buildFriends('groups');
       else if (location.hash === '#/device' && LOCAL_MODE) view = await buildDevice();
       else view = await buildHome();
     }

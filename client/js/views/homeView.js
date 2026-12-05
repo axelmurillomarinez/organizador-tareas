@@ -9,6 +9,7 @@ import { createNavMenu } from '../nav.js';
 import { stopFocusIf } from '../focus.js';
 import { DEFAULT_PROFILE, avatarEmoji } from '../avatars.js';
 import { LOCAL_MODE, isNoticeSeen, markNoticeSeen } from '../local/mode.js';
+import { buildFriendsCard } from './homeFriends.js';
 
 const FILTERS = [
   ['all', 'Todas'],
@@ -50,6 +51,12 @@ export async function buildHome() {
   let order = preferences.difficulty_order; // 'desc' (mayor a menor) | 'asc' (se recuerda en la cuenta)
 
   const progressEl = h('section', { class: 'card stack', 'aria-label': 'Tu progreso' });
+  // Tarjeta de amigos (solo con cuenta): carga aparte, sin retrasar el resto de la pantalla
+  const friendsCard = LOCAL_MODE
+    ? null
+    : buildFriendsCard({
+        getMine: () => ({ nickname: profile.nickname, avatar: profile.avatar, rank_id: progress.rank_id, rank_name: progress.rank_name }),
+      });
   const filtersEl = h('div', { class: 'filters' });
   const listEl = h('section', { 'aria-label': 'Lista de tareas' });
 
@@ -171,6 +178,7 @@ export async function buildHome() {
       stopFocusIf(task.id);
       await loadTasks();
       renderProgress();
+      friendsCard?.refresh();
       renderList();
       celebrateCompletion(rankBefore, progress);
     } catch (error) {
@@ -425,6 +433,7 @@ export async function buildHome() {
     ),
     LOCAL_MODE && !isNoticeSeen() && buildLocalNotice(),
     progressEl,
+    friendsCard?.el,
     form,
     filtersEl,
     viewBarEl,

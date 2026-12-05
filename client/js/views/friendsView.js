@@ -2,13 +2,17 @@ import { api } from '../api.js';
 import { userMessage } from '../errors.js';
 import { h, toast } from '../ui.js';
 import { createNavMenu } from '../nav.js';
-import { avatarEmoji } from '../avatars.js';
 import { NOTICE_VERSION } from '../privacyNotice.js';
-import { askEnableOnline, openNoticeDialog } from '../onlineDialogs.js';
+import { askEnableOnline, openNoticeDialog, openDialog } from '../onlineDialogs.js';
+import { copyText } from '../invite.js';
+import { person, openInviteDialog, pickPerson, askReportReason } from '../socialDialogs.js';
+import { buildGroupsPanel } from './groupsView.js';
 
-// Pantalla de amigos (solo con cuenta). Dos estados: modo online apagado (explica y pide aceptar
-// el aviso) y encendido (código, solicitudes, amigos y bloqueados). Lo único que se ve de otra
-// persona es su apodo, su avatar y el nombre de su rango.
+// Pantalla de amigos (solo con cuenta). Tiene dos pestañas: «Amigos» y «Grupos». Con el modo online
+// apagado solo explica y pide aceptar el aviso. Con el modo encendido, la pestaña Amigos muestra
+// tus amigos, solicitudes, tu código y cómo agregar a alguien; arriba a la izquierda va «Invitar
+// amigos» y a la derecha «Configuración de amigos» (reportar, bloquear y los bloqueados), con el
+// menú de siempre debajo. Lo único que se ve de otra persona es su apodo, su avatar y el nombre de su rango.
 
 const formatCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
 
@@ -21,74 +25,88 @@ const loadLists = async () => {
   return { friends, requests, blocks };
 };
 
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
+const blockText = (nickname) =>
+  `¿Bloquear a ${nickname ?? 'esta persona'}? Dejarán de ser amigos y no podrá enviarte solicitudes. No se entera de que la bloqueaste. Puedes desbloquearla en «Configuración de amigos».`;
 
-export async function buildFriends() {
+export async function buildFriends(tab = 'friends') {
   let state = await api.get('/online'); // { enabled, friend_code, ... } (si falla, main.js ofrece «Reintentar»)
   let lists = state.enabled ? await loadLists() : null;
+  let panel = null; // pestaña Grupos
   let busy = false;
+  let nav = null;
 
   const content = h('div', { class: 'stack' });
+  const top = h('header', { class: 'topbar' });
+  const title = h('h1', {});
+  const tabsEl = h('nav', { class: 'segmented tabs', 'aria-label': 'Secciones' });
+  const el = h('div', { class: 'view' }, top, title, tabsEl, content);
+
+  // El aviso cambió desde que la persona activó el modo online: las funciones nuevas lo piden de nuevo
+  const needsNotice = () => state.enabled && (state.notice_version ?? 0) < NOTICE_VERSION;
 
   // ---------- Piezas ----------
-  function person({ nickname, avatar }, extra) {
-    return h(
-      'div',
-      { class: 'person' },
-      h('span', { class: 'avatar', 'aria-hidden': 'true' }, avatarEmoji(avatar)),
-      h(
-        'div',
-        { class: 'person-info' },
-        h('span', { class: `person-name${nickname ? '' : ' muted'}` }, nickname ?? 'Sin apodo'),
-        extra,
-      ),
-    );
-  }
-
   // Botón que ejecuta una acción de la API: se desactiva mientras trabaja, avisa si falla y al
   // terminar recarga las listas (también si falla, porque quizá la otra persona ya cambió algo).
-  function action(label, { kind = 'btn-ghost', ariaLabel, confirmText, run, success }) {
-    return h(
-      'button',
-      {
-        type: 'button',
-        class: `btn ${kind}`,
-        'aria-label': ariaLabel,
-        onclick: async () => {
-          if (busy) return;
-          if (confirmText && !confirm(confirmText)) return;
-          busy = true;
-          content.setAttribute('aria-busy', 'true');
-          try {
-            await run();
-            if (success) toast(success, 'success');
-          } catch (error) {
-            toast(userMessage(error), 'error');
-          }
-          try {
-            lists = await loadLists();
-          } catch (error) {
-            toast(userMessage(error), 'error');
-          } finally {
-            busy = false;
-            content.removeAttribute('aria-busy');
-          }
-          render();
-        },
-      },
-      label,
-    );
+  async function perform({ run, success, confirmText }) {
+    if (busy) return;
+    if (confirmText && !confirm(confirmText)) return;
+    const wasEnabled = state.enabled;
+    busy = true;
+    content.setAttribute('aria-busy', 'true');
+    try {
+      await run();
+      if (success) toast(success, 'success');
+    } catch (error) {
+      toast(userMessage(error), 'error');
+    }
+    try {
+      lists = await loadLists();
+    } catch (error) {
+      toast(userMessage(error), 'error');
+    } finally {
+      busy = false;
+      content.removeAttribute('aria-busy');
+    }
+    // Si se apagó el modo online cambia toda la pantalla, no solo el contenido
+    if (state.enabled !== wasEnabled) {
+      setTitle();
+      renderTabs();
+      renderTop();
+    }
+    renderContent();
+  }
+
+  function action(label, { kind = 'btn-ghost', ariaLabel, ...options }) {
+    return h('button', { type: 'button', class: `btn ${kind}`, 'aria-label': ariaLabel, onclick: () => perform(options) }, label);
   }
 
   const list = (items) => h('ul', { class: 'people' }, items);
   const item = (...children) => h('li', { class: 'person-item' }, ...children);
+
+  // ---------- Aviso actualizado ----------
+  async function acceptNotice() {
+    const accepted = await askEnableOnline({
+      title: 'El aviso de privacidad cambió',
+      intro: 'Ahora incluye grupos, invitaciones por enlace y reportes. Léelo para usar esas funciones.',
+      confirmLabel: 'Aceptar',
+    });
+    if (!accepted) return false;
+    try {
+      state = await api.post('/online/enable', { age_confirmed: true, notice_version: NOTICE_VERSION });
+      toast('Aviso aceptado', 'success');
+    } catch (error) {
+      toast(userMessage(error), 'error');
+      return false;
+    }
+    await remount();
+    return true;
+  }
+
+  // Corre fn solo si la persona ya aceptó la versión actual del aviso (se lo pide si hace falta)
+  const withNotice = (fn) => async () => {
+    if (needsNotice() && !(await acceptNotice())) return;
+    await fn();
+  };
 
   // ---------- Modo apagado ----------
   async function enable() {
@@ -98,14 +116,14 @@ export async function buildFriends() {
     busy = true;
     try {
       state = await api.post('/online/enable', { age_confirmed: true, notice_version: NOTICE_VERSION });
-      lists = await loadLists();
       toast('Modo online activado', 'success');
     } catch (error) {
       toast(userMessage(error), 'error');
-    } finally {
       busy = false;
+      return;
     }
-    render();
+    busy = false;
+    await remount();
   }
 
   function renderOff() {
@@ -113,13 +131,13 @@ export async function buildFriends() {
       'section',
       { class: 'card stack' },
       h('h2', {}, 'Modo online'),
-      h('p', {}, 'Agrega amigos con un código y mira el rango de cada quien. Es opcional y está apagado.'),
+      h('p', {}, 'Agrega amigos con un código o un enlace, y únete a grupos o clases. Es opcional y está apagado.'),
       h(
         'ul',
         { class: 'plain-list' },
-        h('li', {}, 'Tus amigos solo ven tu apodo, tu avatar y tu rango.'),
+        h('li', {}, 'Tus amigos y los miembros de tus grupos solo ven tu apodo, tu avatar y tu rango.'),
         h('li', {}, 'Nunca ven tu correo, tus tareas ni tus notas.'),
-        h('li', {}, 'Nadie puede buscarte: solo quien tenga tu código puede enviarte una solicitud, y tú decides si la aceptas.'),
+        h('li', {}, 'Nadie puede buscarte: solo quien tenga tu código o tu enlace puede agregarte.'),
         h('li', {}, 'Lo puedes apagar cuando quieras.'),
       ),
       h('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: enable }, 'Activar modo online'),
@@ -127,7 +145,7 @@ export async function buildFriends() {
     );
   }
 
-  // ---------- Modo encendido ----------
+  // ---------- Pestaña Amigos ----------
   function renderCode() {
     const value = state.friend_code ?? '';
     const code = h(
@@ -193,7 +211,7 @@ export async function buildFriends() {
         input.value = '';
         lists = await loadLists();
         busy = false;
-        render();
+        renderContent();
         return;
       } catch (err) {
         error.textContent = userMessage(err);
@@ -206,7 +224,7 @@ export async function buildFriends() {
     return h(
       'form',
       { class: 'card stack', novalidate: true, onsubmit: submit },
-      h('h2', {}, 'Agregar un amigo'),
+      h('h2', {}, 'Agregar un amigo con su código'),
       h('div', { class: 'field' }, h('label', { for: 'friend-code' }, 'Código de tu amigo'), input, error),
       send,
     );
@@ -273,17 +291,14 @@ export async function buildFriends() {
     );
   }
 
-  const blockText = (nickname) =>
-    `¿Bloquear a ${nickname ?? 'esta persona'}? Dejarán de ser amigos y no podrá enviarte solicitudes. No se entera de que la bloqueaste. Puedes desbloquearla en «Bloqueados».`;
-
   function renderFriends() {
     const { friends } = lists;
     return h(
       'section',
-      { class: 'card stack' },
+      { class: 'card stack', 'aria-label': 'Tus amigos' },
       h('h2', {}, friends.length > 0 ? `Amigos (${friends.length})` : 'Amigos'),
       friends.length === 0
-        ? h('p', { class: 'muted' }, 'Aún no tienes amigos. Comparte tu código o escribe el de un amigo.')
+        ? h('p', { class: 'muted' }, 'Aún no tienes amigos. Usa «Invitar amigos», comparte tu código o escribe el de un amigo.')
         : list(
             friends.map((friend) =>
               item(
@@ -293,16 +308,9 @@ export async function buildFriends() {
                   { class: 'person-actions' },
                   action('Quitar', {
                     ariaLabel: `Quitar a ${friend.nickname ?? 'esta persona'} de mis amigos`,
-                    confirmText: `¿Quitar a ${friend.nickname ?? 'esta persona'} de tus amigos? Para volver a ser amigos tendrán que enviarse otra solicitud.`,
+                    confirmText: `¿Quitar a ${friend.nickname ?? 'esta persona'} de tus amigos? Para volver a ser amigos tendrán que enviarse otra solicitud o usar una invitación.`,
                     run: () => api.delete(`/online/friendships/${friend.id}`),
                     success: 'Amigo quitado',
-                  }),
-                  action('Bloquear', {
-                    kind: 'btn-danger',
-                    ariaLabel: `Bloquear a ${friend.nickname ?? 'esta persona'}`,
-                    confirmText: blockText(friend.nickname),
-                    run: () => api.post(`/online/friendships/${friend.id}/block`),
-                    success: 'Persona bloqueada',
                   }),
                 ),
               ),
@@ -311,72 +319,205 @@ export async function buildFriends() {
     );
   }
 
-  function renderBlocks() {
-    const { blocks } = lists;
-    if (blocks.length === 0) return null;
-    return h(
-      'section',
-      { class: 'card stack' },
-      h('h2', {}, 'Bloqueados'),
-      list(
-        blocks.map((block) =>
-          item(
-            person(block),
-            h(
-              'div',
-              { class: 'person-actions' },
-              action('Desbloquear', {
-                ariaLabel: `Desbloquear a ${block.nickname ?? 'esta persona'}`,
-                run: () => api.delete(`/online/blocks/${block.id}`),
-                success: 'Persona desbloqueada',
-              }),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  function renderSettings() {
+  function renderPrivacy() {
     return h(
       'section',
       { class: 'card stack' },
       h('h2', {}, 'Privacidad'),
-      h('p', { class: 'muted small' }, 'Si apagas el modo online, tus amigos dejan de verte y tú dejas de verlos. No se borra nada: tus amistades vuelven si lo activas otra vez.'),
+      h('p', { class: 'muted small' }, 'Si apagas el modo online, tus amigos y los miembros de tus grupos dejan de verte y tú dejas de verlos. No se borra nada: tus amistades y grupos vuelven si lo activas otra vez.'),
       h(
         'div',
         { class: 'row' },
         action('Apagar modo online', {
-          confirmText: '¿Apagar el modo online? Tus amigos dejarán de verte y tú dejarás de verlos. No se borra nada.',
+          confirmText: '¿Apagar el modo online? Tus amigos y los miembros de tus grupos dejarán de verte y tú dejarás de verlos. No se borra nada.',
           run: async () => {
             state = await api.post('/online/disable');
           },
           success: 'Modo online apagado',
+          // al apagarlo cambia toda la pantalla (barra superior, pestañas)
         }),
         h('button', { type: 'button', class: 'btn btn-ghost', onclick: openNoticeDialog }, 'Aviso de privacidad'),
       ),
     );
   }
 
-  function renderOn() {
-    return [renderCode(), renderAdd(), renderRequests(), renderFriends(), renderBlocks(), renderSettings()];
+  // ---------- Configuración de amigos ----------
+  async function reportFriend() {
+    const friend = await pickPerson({
+      title: 'Reportar a un amigo',
+      intro: 'Elige a quién quieres reportar.',
+      people: lists.friends,
+      actionLabel: 'Reportar',
+      empty: 'Aún no tienes amigos a quienes reportar.',
+    });
+    if (!friend) return;
+    const reason = await askReportReason({ nickname: friend.nickname });
+    if (!reason) return;
+    await perform({
+      run: () => api.post(`/online/friendships/${friend.id}/report`, { reason }),
+      success: 'Reporte enviado. Gracias por avisar.',
+    });
+  }
+
+  async function blockFriend() {
+    const friend = await pickPerson({
+      title: 'Bloquear a un amigo',
+      intro: 'Elige a quién quieres bloquear.',
+      people: lists.friends,
+      actionLabel: 'Bloquear',
+      danger: true,
+      empty: 'Aún no tienes amigos a quienes bloquear.',
+    });
+    if (!friend) return;
+    await perform({
+      confirmText: blockText(friend.nickname),
+      run: () => api.post(`/online/friendships/${friend.id}/block`),
+      success: 'Persona bloqueada',
+    });
+  }
+
+  // Lista de bloqueados dentro de una ventana; al desbloquear se actualiza en su lugar.
+  function openBlocked() {
+    return openDialog({
+      title: 'Personas bloqueadas',
+      className: 'notice-dialog',
+      build: (close) => {
+        const box = h('div', { class: 'stack' });
+        function draw() {
+          box.replaceChildren(
+            lists.blocks.length === 0
+              ? h('p', { class: 'muted' }, 'No tienes a nadie bloqueado.')
+              : list(
+                  lists.blocks.map((block) =>
+                    item(
+                      person(block),
+                      h(
+                        'div',
+                        { class: 'person-actions' },
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            class: 'btn btn-ghost',
+                            'aria-label': `Desbloquear a ${block.nickname ?? 'esta persona'}`,
+                            onclick: async (event) => {
+                              event.currentTarget.disabled = true;
+                              try {
+                                await api.delete(`/online/blocks/${block.id}`);
+                                toast('Persona desbloqueada', 'success');
+                              } catch (error) {
+                                toast(userMessage(error), 'error');
+                              }
+                              try {
+                                lists = await loadLists();
+                              } catch (error) {
+                                toast(userMessage(error), 'error');
+                              }
+                              draw();
+                              renderContent();
+                            },
+                          },
+                          'Desbloquear',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+          );
+        }
+        draw();
+        return [box, h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => close() }, 'Cerrar')];
+      },
+    });
   }
 
   // ---------- Armado ----------
-  function render() {
-    content.replaceChildren(...[state.enabled ? renderOn() : renderOff()].flat().filter(Boolean));
+  function renderTabs() {
+    const link = (key, label, href) =>
+      h('a', { class: 'segment', href, 'aria-current': tab === key ? 'page' : null }, label);
+    tabsEl.replaceChildren(link('friends', 'Amigos', '#/friends'), link('groups', 'Grupos', '#/friends/groups'));
+    tabsEl.hidden = !state.enabled;
   }
 
-  const nav = createNavMenu();
-  const el = h(
-    'div',
-    { class: 'view' },
-    h('header', { class: 'topbar' }, h('a', { class: 'back', href: '#/' }, '← Mis tareas'), nav.el),
-    h('h1', {}, 'Amigos'),
-    content,
-  );
+  function renderTop() {
+    nav?.destroy();
+    const back = h('a', { class: 'back', href: '#/' }, '← Mis tareas');
+    if (!state.enabled) {
+      nav = createNavMenu();
+      top.replaceChildren(back, nav.el);
+    } else if (tab === 'friends') {
+      nav = createNavMenu({
+        label: 'Configuración de amigos',
+        icon: '⚙',
+        extraItems: [
+          { label: 'Reportar a un amigo', onclick: withNotice(reportFriend) },
+          { label: 'Bloquear a un amigo', onclick: blockFriend },
+          { label: 'Personas bloqueadas', onclick: openBlocked },
+        ],
+      });
+      top.replaceChildren(
+        h('button', { type: 'button', class: 'btn btn-primary', onclick: withNotice(openInviteDialog) }, 'Invitar amigos'),
+        nav.el,
+      );
+    } else {
+      nav = createNavMenu();
+      top.replaceChildren(
+        panel
+          ? h('button', { type: 'button', class: 'btn btn-primary', onclick: () => panel.createGroup() }, 'Crear grupo')
+          : back,
+        nav.el,
+      );
+    }
+  }
 
-  render();
+  function renderContent() {
+    if (!state.enabled) {
+      content.replaceChildren(renderOff());
+    } else if (tab === 'groups') {
+      content.replaceChildren(
+        panel
+          ? panel.el
+          : h(
+              'section',
+              { class: 'card stack' },
+              h('h2', {}, 'Grupos o clases'),
+              h('p', {}, 'El aviso de privacidad cambió: ahora incluye grupos, invitaciones y reportes. Léelo y acéptalo para usar los grupos.'),
+              h('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: acceptNotice }, 'Leer y aceptar'),
+            ),
+      );
+    } else {
+      content.replaceChildren(...[renderFriends(), renderRequests(), renderCode(), renderAdd(), renderPrivacy()].filter(Boolean));
+    }
+  }
 
-  return { el, cleanup: () => nav.destroy() };
+  const setTitle = () => {
+    title.textContent = tab === 'groups' && state.enabled ? 'Grupos' : 'Amigos';
+  };
+
+  // Vuelve a cargar todo y a dibujar la pantalla (al activar el modo o aceptar el aviso nuevo)
+  async function mount() {
+    state = await api.get('/online');
+    lists = state.enabled ? await loadLists() : null;
+    panel = state.enabled && tab === 'groups' && !needsNotice() ? await buildGroupsPanel() : null;
+    setTitle();
+    renderTabs();
+    renderTop();
+    renderContent();
+  }
+
+  async function remount() {
+    try {
+      await mount();
+    } catch (error) {
+      toast(userMessage(error), 'error');
+    }
+  }
+
+  setTitle();
+  panel = state.enabled && tab === 'groups' && !needsNotice() ? await buildGroupsPanel() : null;
+  renderTabs();
+  renderTop();
+  renderContent();
+
+  return { el, cleanup: () => nav?.destroy() };
 }

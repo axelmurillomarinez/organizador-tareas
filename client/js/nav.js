@@ -20,7 +20,9 @@ let menuCount = 0; // para dar un id distinto a cada menú
 // beforeSignOut (opcional): función que se espera antes de cerrar la sesión. Si devuelve false,
 // no se sale (por ejemplo, porque la pantalla tiene cambios sin guardar).
 // Devuelve { el, destroy }: destroy se llama al salir de la pantalla.
-export function createNavMenu({ beforeSignOut } = {}) {
+// label e icon cambian el texto del botón (por ejemplo, «Configuración de amigos»). extraItems son
+// acciones propias de la pantalla, { label, onclick }: salen primero y, debajo, las entradas de siempre.
+export function createNavMenu({ beforeSignOut, label: buttonLabel = 'Menú', icon = '☰', extraItems = [] } = {}) {
   const listId = `nav-list-${++menuCount}`;
   let isOpen = false;
 
@@ -28,9 +30,31 @@ export function createNavMenu({ beforeSignOut } = {}) {
     h('a', { class: 'nav-item', role: 'menuitem', href, onclick: () => close(true) }, label),
   );
   const exitButton = h('button', { type: 'button', class: 'nav-item', role: 'menuitem', onclick: onExit }, EXIT_LABEL);
-  const items = [...links, exitButton];
+  const extras = extraItems.map(({ label, onclick }) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'nav-item',
+        role: 'menuitem',
+        onclick: () => {
+          close();
+          onclick();
+        },
+      },
+      label,
+    ),
+  );
+  const items = [...extras, ...links, exitButton];
 
-  const list = h('div', { class: 'nav-list', role: 'menu', id: listId, hidden: true }, ...items);
+  const list = h(
+    'div',
+    { class: 'nav-list', role: 'menu', id: listId, hidden: true },
+    ...extras,
+    extras.length > 0 && h('hr', { class: 'nav-sep', role: 'separator' }),
+    ...links,
+    exitButton,
+  );
   const button = h(
     'button',
     {
@@ -41,8 +65,8 @@ export function createNavMenu({ beforeSignOut } = {}) {
       'aria-controls': listId,
       onclick: () => (isOpen ? close(true) : open()),
     },
-    h('span', { 'aria-hidden': 'true' }, '☰'),
-    'Menú',
+    h('span', { 'aria-hidden': 'true' }, icon),
+    buttonLabel,
   );
   const el = h('div', { class: 'nav-menu' }, button, list);
 
@@ -52,7 +76,9 @@ export function createNavMenu({ beforeSignOut } = {}) {
     // La entrada de la pantalla donde estás se marca como actual
     const here = location.hash || '#/';
     links.forEach((link, i) => {
-      if (NAV_ITEMS[i].href === here) link.setAttribute('aria-current', 'page');
+      const href = NAV_ITEMS[i].href;
+      // «#/friends/groups» también cuenta como la pantalla Amigos
+      if (here === href || (href !== '#/' && here.startsWith(`${href}/`))) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
     list.hidden = false;

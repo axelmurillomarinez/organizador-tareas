@@ -9,7 +9,7 @@
 import { h } from './ui.js';
 
 export const MIN_AGE = 13;
-export const NOTICE_VERSION = 1;
+export const NOTICE_VERSION = 2;
 
 // Lo que hay que escribir para borrar la cuenta (igual que CONFIRM_WORD en online.service.js).
 export const CONFIRM_WORD = 'BORRAR';
@@ -34,6 +34,7 @@ export function noticeSections() {
         'Tus tareas, notas, tarjetas, sesiones de enfoque y preferencias.',
         'Tu perfil: apodo y avatar.',
         `Si activas el modo online: tu código de amigo, tus amistades, solicitudes y personas bloqueadas, y que declaraste tener ${MIN_AGE} años o más. No guardamos tu edad real ni tu fecha de nacimiento.`,
+        'Si usas grupos, invitaciones y reportes: los grupos en los que estás o que creaste, tus enlaces de invitación y los reportes que envías.',
       ],
     },
     {
@@ -51,6 +52,25 @@ export function noticeSections() {
       ],
     },
     {
+      title: 'Qué ven los miembros de tus grupos',
+      paragraphs: [
+        'Lo mismo que tus amigos: tu apodo, tu avatar y el nombre de tu rango. Estar en el mismo grupo no los convierte en tus amigos. Las personas que bloqueas no te ven en el grupo y tú no las ves a ellas.',
+        'El creador de un grupo ve a todos sus miembros y puede expulsar a quien quiera; una persona expulsada no puede volver con el código. El código del grupo solo lo ve su creador.',
+      ],
+    },
+    {
+      title: 'Invitaciones por enlace',
+      paragraphs: [
+        'Si compartes tu enlace de invitación, quien lo abra, inicie sesión y lo acepte queda como tu amigo al instante, sin que tú lo apruebes. El enlace sirve para hasta 5 personas, caduca a los 7 días y lo puedes cancelar cuando quieras. Compártelo solo con personas que conozcas.',
+      ],
+    },
+    {
+      title: 'Reportes',
+      paragraphs: [
+        'Si reportas a alguien, guardamos quién reportó, a quién, el motivo que elegiste y el apodo que esa persona tenía en ese momento. Solo lo ve quien administra la app: no hay respuesta automática y la otra persona no se entera.',
+      ],
+    },
+    {
       title: 'Servicios que usamos',
       paragraphs: [
         'Tus datos viven en Supabase (cuentas y base de datos) y la app se sirve desde Render. Para el inicio de sesión se carga una librería desde jsDelivr.',
@@ -62,6 +82,7 @@ export function noticeSections() {
       items: [
         'Apaga el modo online: dejas de verte para tus amigos y ellos dejan de verte. No se borra nada.',
         'Cambia tu código de amigo, quita amigos o bloquea a quien no quieras.',
+        'Cancela tu enlace de invitación o sal de un grupo cuando quieras. Si eres el creador y sales, el grupo pasa a la persona que lleva más tiempo en él, o se borra si no queda nadie.',
         'En «Perfil → Privacidad y datos» puedes borrar tu cuenta y todos tus datos. No se puede deshacer.',
       ],
     },

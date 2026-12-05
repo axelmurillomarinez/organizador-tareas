@@ -12,9 +12,14 @@ import {
   blockUser,
   listBlocks,
   unblockUser,
+  ensureInvite,
+  revokeInvite,
+  previewInvite,
+  acceptInvite,
+  reportFriend,
 } from '../services/online.service.js';
 
-// Modo online: amigos por código y bloqueos. Montado en /api/online.
+// Modo online: amigos por código o enlace de invitación, bloqueos y reportes. Montado en /api/online.
 const router = Router();
 
 router.get('/', async (req, res) => {
@@ -56,6 +61,27 @@ router.delete('/friendships/:id', async (req, res) => {
 
 router.post('/friendships/:id/block', async (req, res) => {
   res.json(await blockUser(req.db, req.params.id));
+});
+
+router.post('/friendships/:id/report', async (req, res) => {
+  res.json(await reportFriend(req.db, req.params.id, req.body ?? {}));
+});
+
+// Invitación por enlace. El token va en el cuerpo (POST), nunca en la URL.
+router.post('/invite', async (req, res) => {
+  res.json(await ensureInvite(req.db));
+});
+
+router.delete('/invite', async (req, res) => {
+  res.json(await revokeInvite(req.db));
+});
+
+router.post('/invite/preview', async (req, res) => {
+  res.json(await previewInvite(req.db, req.body ?? {}));
+});
+
+router.post('/invite/accept', async (req, res) => {
+  res.json(await acceptInvite(req.db, req.body ?? {}));
 });
 
 router.get('/blocks', async (req, res) => {

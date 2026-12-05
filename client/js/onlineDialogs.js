@@ -6,7 +6,7 @@ let dialogCount = 0;
 
 // Crea una ventana modal con el contenido dado. close(value) la cierra y resuelve la promesa.
 // build(close) devuelve los elementos del contenido. La ventana se cierra sola si cambias de pantalla.
-function openDialog({ title, className = '', build }) {
+export function openDialog({ title, className = '', build }) {
   return new Promise((resolve) => {
     const titleId = `online-dialog-${++dialogCount}`;
     let result;
@@ -55,19 +55,24 @@ function checkbox(id, text, onchange) {
 }
 
 // Pide leer el aviso y declarar la edad mínima. Devuelve true si la persona acepta, o undefined si cancela.
-export function askEnableOnline() {
+// Sirve también para aceptar una versión nueva del aviso: pasa otro título, texto y botón.
+export function askEnableOnline({
+  title = 'Activar el modo online',
+  intro = 'Tus amigos verán solo tu apodo, tu avatar y tu rango. Puedes apagarlo cuando quieras.',
+  confirmLabel = 'Activar',
+} = {}) {
   return openDialog({
-    title: 'Activar el modo online',
+    title,
     className: 'notice-dialog',
     build: (close) => {
       const read = checkbox('notice-read', 'Leí el aviso de privacidad', update);
       const age = checkbox('notice-age', `Declaro tener ${MIN_AGE} años o más`, update);
-      const accept = h('button', { type: 'button', class: 'btn btn-primary btn-block', disabled: true, onclick: () => close(true) }, 'Activar');
+      const accept = h('button', { type: 'button', class: 'btn btn-primary btn-block', disabled: true, onclick: () => close(true) }, confirmLabel);
       function update() {
         accept.disabled = !(read.input.checked && age.input.checked);
       }
       return [
-        h('p', { class: 'muted small' }, 'Tus amigos verán solo tu apodo, tu avatar y tu rango. Puedes apagarlo cuando quieras.'),
+        h('p', { class: 'muted small' }, intro),
         noticeBox(),
         read.row,
         age.row,

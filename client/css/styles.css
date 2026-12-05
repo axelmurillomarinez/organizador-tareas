@@ -1207,3 +1207,88 @@ body.has-focus-card {
   margin: 0;
   font-size: 1rem;
 }
+
+/* ---------- Amigos 2 y grupos: pestañas, invitar, QR, reportes ---------- */
+/* La barra superior puede llevar dos botones: si no caben (pantallas de 320 px), el segundo baja a otra línea */
+.topbar {
+  flex-wrap: wrap;
+}
+.topbar > .nav-menu {
+  margin-left: auto;
+}
+.nav-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--border);
+  border: 0;
+}
+.tabs {
+  display: flex;
+}
+.tabs .segment {
+  flex: 1;
+  justify-content: center;
+}
+a.segment {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.segment[aria-current='page'] {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.person-me {
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.group-name {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.group-code {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.invite-notice {
+  margin: 0;
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+/* El QR siempre va en negro sobre blanco con margen: así lo leen todas las cámaras, también en modo oscuro */
+.qr-box {
+  width: min(240px, 100%);
+  padding: 12px;
+  margin-inline: auto;
+  background: #fff;
+  border-radius: 10px;
+}
+.qr-box .qr-code {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.invite-link {
+  width: 100%;
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+}
+.reason-list {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
