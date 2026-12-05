@@ -149,7 +149,30 @@ $$;
 alter table public.tasks
   add column if not exists difficulty smallint check (difficulty between 1 and 5);
 
--- completed_at lo gestiona la base de datos, no el cliente.
+-- Verificación de la tarea (opcional): momento en que la tarea se completó con la
+-- verificación cumplida (evidencia de su técnica y, en Active Recall, mini-prueba o
+-- conteo de tarjetas). null = sin verificar. No afecta a los rangos.
+-- Es seguro correrlo en una base que ya tiene tareas: la columna es opcional y las
+-- tareas existentes quedan en null.
+alter table public.tasks add column if not exists verified_at timestamptz;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'tasks_verified_check' and conrelid = 'public.tasks'::regclass
+  ) then
+    alter table public.tasks add constraint tasks_verified_check check (
+      verified_at is null or status = 'completed'             -- solo una tarea completada puede estar verificada
+    );
+  end if;
+end;
+$$;
+
+-- completed_at y verified_at los gestiona la base de datos, no el cliente.
+--   completed_at: se fija al completar y se borra al reabrir.
+--   verified_at:  solo se puede fijar en el momento de completar (el valor que llegue se
+--                 reemplaza por la hora de la base); después no cambia, y al reabrir se borra.
 create or replace function public.set_task_completed_at()
 returns trigger
 language plpgsql
@@ -157,12 +180,18 @@ as $$
 begin
   if new.status <> 'completed' then
     new.completed_at := null;
+    new.verified_at := null;
   elsif tg_op = 'INSERT' then
     new.completed_at := now();
+    new.verified_at := null;
   elsif old.status <> 'completed' then
     new.completed_at := now();
+    if new.verified_at is not null then
+      new.verified_at := now();
+    end if;
   else
     new.completed_at := old.completed_at;
+    new.verified_at := old.verified_at;
   end if;
   return new;
 end;

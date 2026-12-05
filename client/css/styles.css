@@ -1050,3 +1050,72 @@ body.has-focus-card {
   gap: 4px;
   min-width: 0;
 }
+
+/* ---------- Verificador de tareas ---------- */
+.verify-checks,
+.quiz-options,
+.quiz-choices {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.verify-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.verify-check.missing {
+  border-color: var(--danger);
+}
+.verify-mark {
+  font-weight: 700;
+}
+.verify-check.ok .verify-mark {
+  color: var(--accent-strong);
+}
+.verify-check.missing .verify-mark {
+  color: var(--danger);
+}
+.quiz-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  justify-items: start;
+  width: 100%;
+  gap: 2px;
+  height: auto;
+  padding: 12px 14px;
+  text-align: left;
+}
+.quiz-option {
+  justify-content: flex-start;
+  height: auto;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.quiz-option.correct {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.quiz-option.wrong {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.quiz-option:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.verify-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

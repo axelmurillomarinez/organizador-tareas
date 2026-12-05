@@ -123,6 +123,7 @@ export function taskRowProblem(row) {
   if (start && end && Date.parse(start) >= Date.parse(end)) return 'Datos inválidos';
   if (end && !due) return 'Datos inválidos'; // «Hasta» necesita fecha límite
   if (row.technique_id != null && !TECHNIQUES.some((t) => t.id === row.technique_id)) return 'Referencia inválida';
+  if (row.verified_at != null && row.status !== 'completed') return 'Datos inválidos'; // solo una completada puede estar verificada
   return null;
 }
 
@@ -131,6 +132,92 @@ export function nextCompletedAt(oldRow, status, now) {
   if (status !== 'completed') return null;
   if (!oldRow || oldRow.status !== 'completed') return now;
   return oldRow.completed_at;
+}
+
+// verified_at también lo decide la app, igual que el disparador de la base: solo se fija en el
+// momento de completar (si cumplió la verificación), no cambia después y se borra al reabrir.
+export function nextVerifiedAt(oldRow, status, verified, now) {
+  if (status !== 'completed') return null;
+  if (!oldRow) return null; // una tarea creada ya completada no está verificada
+  if (oldRow.status !== 'completed') return verified ? now : null;
+  return oldRow.verified_at ?? null;
+}
+
+// ---------- Verificador de tareas ----------
+// Copia de server/src/services/verifier.service.js: si cambias una regla allá, cámbiala aquí también.
+export const MIN_FOCUS_BLOCKS = 1; // Pomodoro: bloques de enfoque guardados
+export const MIN_CARDS = 4; // Active Recall: tarjetas
+export const QUIZ_QUESTIONS = 3; // Active Recall: preguntas de la mini-prueba
+export const QUIZ_PASS = 2; // Active Recall: aciertos para aprobarla
+export const QUIZ_CLAIMS = ['passed', 'none', 'failed'];
+
+const hasText = (value) => typeof value === 'string' && value.trim().length > 0;
+
+const EVIDENCE_RULES = {
+  pomodoro: (evidence) => {
+    const have = evidence.focusBlocks ?? 0;
+    return [
+      {
+        key: 'focus_blocks',
+        label: `Al menos ${MIN_FOCUS_BLOCKS} bloque de enfoque guardado (tienes ${have})`,
+        ok: have >= MIN_FOCUS_BLOCKS,
+      },
+    ];
+  },
+  cornell: (evidence) => [
+    { key: 'notes', label: 'Apuntes con texto', ok: hasText(evidence.note?.notes) },
+    { key: 'summary', label: 'Resumen con texto', ok: hasText(evidence.note?.summary) },
+  ],
+  feynman: (evidence) => [
+    { key: 'explanation', label: 'Explicación con tus palabras', ok: hasText(evidence.note?.explanation) },
+    { key: 'simplified', label: 'Versión simplificada con texto', ok: hasText(evidence.note?.simplified) },
+  ],
+  active_recall: (evidence) => {
+    const have = evidence.cards ?? 0;
+    return [
+      {
+        key: 'cards',
+        label: `Al menos ${MIN_CARDS} tarjetas (tienes ${have})`,
+        ok: have >= MIN_CARDS,
+      },
+    ];
+  },
+};
+
+// code: code de la técnica (o null). evidence: { focusBlocks, note, cards }.
+// Devuelve { applies, technique, ready, checks, quiz }.
+export function evaluateEvidence(code, evidence = {}) {
+  const rule = code != null && Object.hasOwn(EVIDENCE_RULES, code) ? EVIDENCE_RULES[code] : null;
+  if (!rule) return { applies: false, technique: code ?? null, ready: true, checks: [], quiz: null };
+  const checks = rule(evidence);
+  return {
+    applies: true,
+    technique: code,
+    ready: checks.every((check) => check.ok),
+    checks,
+    quiz:
+      code === 'active_recall'
+        ? { questions: QUIZ_QUESTIONS, pass: QUIZ_PASS, min_cards: MIN_CARDS }
+        : null,
+  };
+}
+
+// Valida el aviso opcional de la mini-prueba que llega en el cuerpo de POST /complete.
+export function parseQuizClaim(body) {
+  const quiz = body?.quiz;
+  if (quiz === undefined || quiz === null) return null;
+  if (!QUIZ_CLAIMS.includes(quiz)) {
+    throw new HttpError(400, `quiz debe ser uno de: ${QUIZ_CLAIMS.join(', ')}`);
+  }
+  return quiz;
+}
+
+// ¿Queda verificada? Con la evidencia completa; en Active Recall, además, la mini-prueba
+// aprobada o la opción de solo contar tarjetas.
+export function isVerified(verification, quiz) {
+  if (!verification.applies || !verification.ready) return false;
+  if (verification.technique === 'active_recall') return quiz === 'passed' || quiz === 'none';
+  return true;
 }
 
 // ---------- Pomodoro ----------

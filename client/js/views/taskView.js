@@ -15,6 +15,7 @@ import { pomodoroTool } from '../tools/pomodoro.js';
 import { notesTool } from '../tools/notes.js';
 import { cardsTool } from '../tools/cards.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
+import { askVerification } from '../verifyDialog.js';
 import { createNavMenu } from '../nav.js';
 import { isFocused, onFocusChange, startFocus, stopFocus, stopFocusIf } from '../focus.js';
 
@@ -250,7 +251,13 @@ export async function buildTask(id) {
         // El rango de antes sirve para saber si esta tarea te hace subir
         const before = await api.get('/progress');
         await flush(); // lo escrito se guarda antes de completar
-        completing = api.post(`/tasks/${id}/complete`);
+        // Con técnica, antes se revisa la evidencia (verifyDialog.js); siempre se puede finalizar
+        const choice = await askVerification(task);
+        if (choice.action !== 'complete') {
+          status.value = task.status; // se canceló: el selector vuelve a lo que tiene el servidor
+          return;
+        }
+        completing = api.post(`/tasks/${id}/complete`, choice.body);
         const result = await completing;
         applyServerTask(result.task);
         stopFocusIf(id);
@@ -291,6 +298,15 @@ export async function buildTask(id) {
 
   const deleteButton = h('button', { type: 'button', class: 'btn btn-danger', onclick: onDelete }, 'Eliminar tarea');
   const actionsEl = h('div', { class: 'row' });
+  // «Verificada» o «Sin verificar»: solo en tareas completadas que tienen técnica
+  const verifyEl = h('p', { class: 'verify-state', hidden: true });
+  function paintVerification() {
+    const shown = task.status === 'completed' && task.technique_id != null;
+    verifyEl.hidden = !shown;
+    verifyEl.replaceChildren(
+      h('span', { class: `chip${task.verified_at ? ' chip-accent' : ''}` }, task.verified_at ? '✓ Verificada' : 'Sin verificar'),
+    );
+  }
   let actionButton = null;
 
   // Modo enfoque: recuerda esta tarea cada 5 minutos mientras la app está abierta (js/focus.js)
@@ -315,6 +331,7 @@ export async function buildTask(id) {
         ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: reopen }, 'Reabrir tarea')
         : h('button', { type: 'button', class: 'btn btn-primary', onclick: finish }, 'Finalizar tarea');
     paintFocus();
+    paintVerification();
     // Una tarea completada ya no se enfoca
     actionsEl.replaceChildren(actionButton, ...(task.status === 'completed' ? [] : [focusButton]), deleteButton);
   }
@@ -383,6 +400,7 @@ export async function buildTask(id) {
       schedule.el,
       h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Técnica de estudio'), technique), guideButton),
       h('label', { class: 'field' }, h('span', {}, 'Dificultad'), difficulty),
+      verifyEl,
       actionsEl,
     ),
     toolEl,

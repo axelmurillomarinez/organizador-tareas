@@ -4,6 +4,7 @@ import * as pomodoro from '../services/pomodoro.service.js';
 import * as notes from '../services/notes.service.js';
 import * as cards from '../services/cards.service.js';
 import { getProgress } from '../services/progress.service.js';
+import * as verifier from '../services/verifier.service.js';
 
 const router = Router();
 
@@ -29,9 +30,17 @@ router.delete('/:id', async (req, res) => {
   res.status(204).end();
 });
 
-// Completa la tarea y devuelve también el progreso actualizado (rango y barra de XP)
+// Qué evidencia tiene la tarea y qué le falta para quedar «verificada» (no completa nada)
+router.get('/:id/verification', async (req, res) => {
+  res.json(await verifier.getVerification(req.db, req.params.id));
+});
+
+// Completa la tarea y devuelve también el progreso actualizado (rango y barra de XP).
+// Siempre se puede completar: si no cumple la verificación queda «sin verificar» (verified_at null).
+// Cuerpo opcional: { quiz: 'passed' | 'none' | 'failed' } (resultado de la mini-prueba de Active Recall).
 router.post('/:id/complete', async (req, res) => {
-  const task = await tasks.completeTask(req.db, req.params.id);
+  const verified = await verifier.verdictForComplete(req.db, req.params.id, req.body ?? {});
+  const task = await tasks.completeTask(req.db, req.params.id, { verified });
   const progress = await getProgress(req.db, req.user.id);
   res.json({ task, progress });
 });

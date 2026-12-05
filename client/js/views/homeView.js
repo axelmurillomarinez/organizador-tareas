@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { getTechniques } from '../techniques.js';
 import { h, toast, celebrateCompletion, formatDeadline, isOverdue, scheduleFields, buildSchedule } from '../ui.js';
 import { openRanksDialog } from '../ranksDialog.js';
+import { askVerification } from '../verifyDialog.js';
 import { createBoard } from '../board.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
 import { createNavMenu } from '../nav.js';
@@ -155,7 +156,17 @@ export async function buildHome() {
   async function complete(task) {
     const rankBefore = progress.rank_min_tasks;
     try {
-      const result = await api.post(`/tasks/${task.id}/complete`);
+      // Con técnica, primero se revisa la evidencia (verifyDialog.js); siempre se puede finalizar
+      const choice = await askVerification(task, { canOpen: true });
+      if (choice.action === 'open') {
+        location.hash = `#/task/${task.id}`;
+        return;
+      }
+      if (choice.action === 'cancel') {
+        renderList();
+        return;
+      }
+      const result = await api.post(`/tasks/${task.id}/complete`, choice.body);
       progress = result.progress;
       stopFocusIf(task.id);
       await loadTasks();
@@ -197,6 +208,7 @@ export async function buildHome() {
           'span',
           { class: 'task-meta' },
           technique && h('span', { class: 'chip chip-accent' }, technique.name),
+          done && technique && h('span', { class: `chip${task.verified_at ? ' chip-accent' : ''}` }, task.verified_at ? '✓ Verificada' : 'Sin verificar'),
           task.status === 'in_progress' && h('span', { class: 'chip' }, 'En progreso'),
           task.due_date &&
             h('span', { class: `due${!done && isOverdue(task) ? ' overdue' : ''}` }, formatDeadline(task)),

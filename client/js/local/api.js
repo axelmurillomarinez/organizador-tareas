@@ -3,8 +3,9 @@
 import { FriendlyError, apiErrorMessage } from '../errors.js';
 import { RANKS, TECHNIQUES } from './catalog.js';
 import {
-  HttpError, NOTE_SHAPES, STATUSES, isUuid, nextCompletedAt, parseNoteContent, parsePreferencesInput,
-  parseProfileInput, parseSessionInput, parseTaskInput, requireText, taskRowProblem,
+  HttpError, NOTE_SHAPES, STATUSES, evaluateEvidence, isUuid, isVerified, nextCompletedAt, nextVerifiedAt,
+  parseNoteContent, parsePreferencesInput, parseProfileInput, parseQuizClaim, parseSessionInput, parseTaskInput,
+  requireText, taskRowProblem,
 } from './rules.js';
 import { LOCAL_USER_ID } from './mode.js';
 import { newId, readData, update } from './store.js';
@@ -92,6 +93,7 @@ function createTask(body) {
       technique_id: input.technique_id ?? null,
       difficulty: input.difficulty ?? null,
       completed_at: nextCompletedAt(null, status, now),
+      verified_at: nextVerifiedAt(null, status, false, now),
       created_at: now,
     };
     const bad = taskRowProblem(row);
@@ -105,7 +107,11 @@ function changeTask(id, input) {
   return update((data) => {
     const task = findTask(data, id);
     const merged = { ...task, ...input };
-    if ('status' in input) merged.completed_at = nextCompletedAt(task, input.status, new Date().toISOString());
+    if ('status' in input) {
+      const now = new Date().toISOString();
+      merged.completed_at = nextCompletedAt(task, input.status, now);
+      merged.verified_at = nextVerifiedAt(task, input.status, false, now);
+    }
     const bad = taskRowProblem(merged);
     if (bad) throw new HttpError(400, bad);
     Object.assign(task, merged);
@@ -125,11 +131,33 @@ function deleteTask(id) {
   return null;
 }
 
-// Completa la tarea y devuelve también el progreso actualizado
-function completeTask(id) {
+// Qué evidencia tiene la tarea y qué le falta para quedar «verificada» (no completa nada)
+function verificationOf(data, taskId) {
+  const task = findTask(data, taskId);
+  if (task.technique_id == null) return { task_id: task.id, ...evaluateEvidence(null) };
+  const code = TECHNIQUES.find((t) => t.id === task.technique_id)?.code;
+  const evidence = {};
+  if (code === 'pomodoro') {
+    evidence.focusBlocks = data.pomodoro_sessions.filter((s) => s.task_id === task.id && s.kind === 'focus').length;
+  } else if (code === 'cornell' || code === 'feynman') {
+    const row = data.study_notes.find((n) => n.task_id === task.id && n.technique_id === task.technique_id);
+    evidence.note = row?.content ?? null;
+  } else if (code === 'active_recall') {
+    evidence.cards = data.recall_cards.filter((c) => c.task_id === task.id).length;
+  }
+  return { task_id: task.id, ...evaluateEvidence(code, evidence) };
+}
+
+// Completa la tarea y devuelve también el progreso actualizado. Siempre se puede completar:
+// si no cumple la verificación queda «sin verificar» (verified_at null).
+function completeTask(id, body) {
+  const quiz = parseQuizClaim(body);
   return update((data) => {
     const task = findTask(data, id);
-    task.completed_at = nextCompletedAt(task, 'completed', new Date().toISOString());
+    const verified = isVerified(verificationOf(data, id), quiz);
+    const now = new Date().toISOString();
+    task.completed_at = nextCompletedAt(task, 'completed', now);
+    task.verified_at = nextVerifiedAt(task, 'completed', verified, now);
     task.status = 'completed';
     return { task, progress: progressOf(data) };
   });
@@ -249,7 +277,8 @@ const ROUTES = [
   ['GET', /^\/tasks\/([^/]+)$/, ({ params }) => findTask(readData(), params[0])],
   ['PATCH', /^\/tasks\/([^/]+)$/, ({ params, body }) => changeTask(params[0], parseTaskInput(body, { partial: true }))],
   ['DELETE', /^\/tasks\/([^/]+)$/, ({ params }) => deleteTask(params[0])],
-  ['POST', /^\/tasks\/([^/]+)\/complete$/, ({ params }) => completeTask(params[0])],
+  ['GET', /^\/tasks\/([^/]+)\/verification$/, ({ params }) => verificationOf(readData(), params[0])],
+  ['POST', /^\/tasks\/([^/]+)\/complete$/, ({ params, body }) => completeTask(params[0], body)],
   ['GET', /^\/tasks\/([^/]+)\/pomodoro$/, ({ params }) => listSessions(params[0])],
   ['POST', /^\/tasks\/([^/]+)\/pomodoro$/, ({ params, body }) => createSession(params[0], body)],
   ['GET', /^\/tasks\/([^/]+)\/notes$/, ({ params }) => getNote(params[0])],

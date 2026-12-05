@@ -1,7 +1,7 @@
 import { HttpError, unwrap } from '../utils/errors.js';
 
 const FIELDS =
-  'id, title, description, due_date, start_at, end_at, status, technique_id, difficulty, completed_at, created_at';
+  'id, title, description, due_date, start_at, end_at, status, technique_id, difficulty, completed_at, verified_at, created_at';
 const STATUSES = ['pending', 'in_progress', 'completed'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // Fecha y hora con zona horaria explícita (Z o ±hh:mm), p. ej. 2026-12-01T18:00:00-06:00
@@ -116,10 +116,11 @@ export async function updateTask(db, id, body = {}) {
   return unwrap(await db.from('tasks').update(input).eq('id', id).select(FIELDS).single());
 }
 
-export async function completeTask(db, id) {
-  return unwrap(
-    await db.from('tasks').update({ status: 'completed' }).eq('id', id).select(FIELDS).single(),
-  );
+// verified: true si la tarea cumplió la verificación (ver verifier.service.js). La base de datos
+// fija verified_at con su propia hora y solo en el momento de completar; aquí solo se pide.
+export async function completeTask(db, id, { verified = false } = {}) {
+  const changes = { status: 'completed', verified_at: verified ? new Date().toISOString() : null };
+  return unwrap(await db.from('tasks').update(changes).eq('id', id).select(FIELDS).single());
 }
 
 export async function deleteTask(db, id) {

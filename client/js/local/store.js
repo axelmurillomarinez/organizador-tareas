@@ -91,6 +91,8 @@ function readTasks(list) {
     if (d != null && !(Number.isInteger(d) && d >= 1 && d <= 5)) problem(`${where} tiene una dificultad inválida`);
     const completedAt = isoOrNull(raw.completed_at, `${where} (fecha de término)`);
     if ((raw.status === 'completed') !== (completedAt !== null)) problem(`${where} tiene un estado y una fecha de término que no coinciden`);
+    const verifiedAt = isoOrNull(raw.verified_at, `${where} (verificación)`);
+    if (verifiedAt !== null && raw.status !== 'completed') problem(`${where} está verificada pero no completada`);
 
     const row = {
       id,
@@ -103,6 +105,7 @@ function readTasks(list) {
       technique_id: raw.technique_id ?? null,
       difficulty: d ?? null,
       completed_at: completedAt,
+      verified_at: verifiedAt,
       created_at: iso(raw.created_at, `${where} (fecha de creación)`),
     };
     if (taskRowProblem(row)) problem(`${where} tiene un horario inválido`);
