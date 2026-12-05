@@ -4,6 +4,7 @@ import { initAuth, getSession, onAuthChange, signOut } from './auth.js';
 import { buildAuth } from './views/authView.js';
 import { buildHome } from './views/homeView.js';
 import { buildTask } from './views/taskView.js';
+import { resumeFocus, clearFocus } from './focus.js';
 
 const app = document.getElementById('app');
 
@@ -59,7 +60,9 @@ async function route() {
 async function boot() {
   try {
     await initAuth();
-    loggedIn = Boolean(await getSession());
+    const session = await getSession();
+    loggedIn = Boolean(session);
+    if (session) resumeFocus(session.user.id);
   } catch (error) {
     showError(error);
     return;
@@ -69,6 +72,9 @@ async function boot() {
     const now = Boolean(session);
     if (now === loggedIn) return;
     loggedIn = now;
+    // El modo enfoque es de cada cuenta: se apaga al salir y se retoma al entrar
+    if (now) resumeFocus(session.user.id);
+    else clearFocus();
     if (!now) history.replaceState(null, '', location.pathname); // al salir, vuelve al inicio
     setTimeout(route, 0); // fuera del callback de Supabase, para no bloquear su sesión
   });

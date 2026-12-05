@@ -32,3 +32,14 @@ self.addEventListener('fetch', (event) => {
       .catch(() => caches.match(request)),
   );
 });
+
+// Al tocar un aviso del modo enfoque se abre la app, o se trae al frente si ya está abierta.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((client) => 'focus' in client);
+      return open ? open.focus() : self.clients.openWindow('/');
+    }),
+  );
+});

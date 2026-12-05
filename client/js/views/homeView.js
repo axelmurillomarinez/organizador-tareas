@@ -5,6 +5,7 @@ import { openRanksDialog } from '../ranksDialog.js';
 import { createBoard } from '../board.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
 import { createNavMenu } from '../nav.js';
+import { stopFocusIf } from '../focus.js';
 
 const FILTERS = [
   ['all', 'Todas'],
@@ -146,6 +147,7 @@ export async function buildHome() {
     try {
       const result = await api.post(`/tasks/${task.id}/complete`);
       progress = result.progress;
+      stopFocusIf(task.id);
       await loadTasks();
       renderProgress();
       renderList();

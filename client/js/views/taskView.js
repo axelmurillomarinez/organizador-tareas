@@ -16,6 +16,7 @@ import { notesTool } from '../tools/notes.js';
 import { cardsTool } from '../tools/cards.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
 import { createNavMenu } from '../nav.js';
+import { isFocused, onFocusChange, startFocus, stopFocus, stopFocusIf } from '../focus.js';
 
 // Cada técnica de estudio tiene su herramienta
 const TOOLS = {
@@ -252,6 +253,7 @@ export async function buildTask(id) {
         completing = api.post(`/tasks/${id}/complete`);
         const result = await completing;
         applyServerTask(result.task);
+        stopFocusIf(id);
         status.value = task.status;
         celebrateCompletion(before.rank_min_tasks, result.progress);
       } catch (error) {
@@ -277,6 +279,7 @@ export async function buildTask(id) {
     clearTimeout(timer);
     try {
       await api.delete(`/tasks/${id}`);
+      stopFocusIf(id);
       toast('Tarea eliminada', 'success');
       location.hash = '#/';
     } catch (error) {
@@ -290,13 +293,30 @@ export async function buildTask(id) {
   const actionsEl = h('div', { class: 'row' });
   let actionButton = null;
 
+  // Modo enfoque: recuerda esta tarea cada 5 minutos mientras la app está abierta (js/focus.js)
+  const focusButton = h('button', { type: 'button', class: 'btn btn-ghost', onclick: toggleFocus });
+  function paintFocus() {
+    focusButton.textContent = isFocused(id) ? 'Dejar de enfocar' : 'Enfocar esta tarea';
+  }
+  function toggleFocus() {
+    if (isFocused(id)) {
+      stopFocus();
+      toast('Modo enfoque terminado');
+    } else {
+      startFocus({ id, title: title.value.trim() || task.title });
+    }
+  }
+  const offFocusChange = onFocusChange(paintFocus);
+
   // Finalizar tarea mientras no esté completada; Reabrir tarea cuando ya lo está
   function renderActions() {
     actionButton =
       task.status === 'completed'
         ? h('button', { type: 'button', class: 'btn btn-ghost', onclick: reopen }, 'Reabrir tarea')
         : h('button', { type: 'button', class: 'btn btn-primary', onclick: finish }, 'Finalizar tarea');
-    actionsEl.replaceChildren(actionButton, deleteButton);
+    paintFocus();
+    // Una tarea completada ya no se enfoca
+    actionsEl.replaceChildren(actionButton, ...(task.status === 'completed' ? [] : [focusButton]), deleteButton);
   }
 
   // ---------- Herramienta de la técnica elegida ----------
@@ -376,6 +396,7 @@ export async function buildTask(id) {
     cleanup: () => {
       left = true;
       nav.destroy();
+      offFocusChange();
       document.removeEventListener('visibilitychange', flushOnHide);
       window.removeEventListener('pagehide', flushOnPageHide);
       flush(); // lo que haya quedado pendiente no se pierde al salir

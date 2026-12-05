@@ -772,6 +772,60 @@ textarea {
   }
 }
 
+/* ---------- Modo enfoque (tarjeta de aviso; la dibuja js/focus.js) ---------- */
+.focus-card {
+  position: fixed;
+  right: 16px;
+  bottom: calc(76px + env(safe-area-inset-bottom)); /* sobre el aviso breve (toast) */
+  left: 16px;
+  z-index: 15;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 16px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+body.has-focus-card {
+  padding-bottom: var(--focus-card-space, 0);
+}
+.focus-title {
+  margin: 4px 0 8px;
+  overflow-wrap: anywhere;
+}
+.focus-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-bottom: 8px;
+}
+.focus-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.focus-option input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+/* En pantallas anchas el aviso breve va arriba a la derecha y la tarjeta abajo a la derecha */
+@media (min-width: 721px) {
+  .focus-card {
+    right: 20px;
+    bottom: 20px;
+    left: auto;
+    width: min(380px, calc(100% - 40px));
+    margin: 0;
+  }
+}
+
 /* ---------- Panel «Cómo funciona» (guía de la técnica; lo abre js/guidePanel.js) ---------- */
 .guide-panel {
   width: min(420px, 92vw);
