@@ -56,6 +56,11 @@ async function validateWithSupabase(token) {
   return data.user;
 }
 
+// Olvida un token ya validado (por ejemplo, al borrar la cuenta a la que pertenece).
+export function forgetToken(token) {
+  verified.delete(token);
+}
+
 // Los fallos no se guardan: el siguiente intento vuelve a preguntarle a Supabase.
 function getVerifiedUser(token) {
   const hit = verified.get(token);

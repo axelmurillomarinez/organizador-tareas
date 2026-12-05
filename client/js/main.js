@@ -5,6 +5,7 @@ import { buildAuth } from './views/authView.js';
 import { buildHome } from './views/homeView.js';
 import { buildTask } from './views/taskView.js';
 import { buildProfile } from './views/profileView.js';
+import { buildFriends } from './views/friendsView.js';
 import { buildDevice } from './views/deviceView.js';
 import { resumeFocus, clearFocus } from './focus.js';
 import { LOCAL_MODE, LOCAL_USER_ID, enterLocalMode } from './local/mode.js';
@@ -74,6 +75,7 @@ async function route() {
       const match = location.hash.match(/^#\/task\/([\w-]+)$/);
       if (match) view = await buildTask(match[1]);
       else if (location.hash === '#/profile') view = await buildProfile();
+      else if (location.hash === '#/friends' && !LOCAL_MODE) view = await buildFriends();
       else if (location.hash === '#/device' && LOCAL_MODE) view = await buildDevice();
       else view = await buildHome();
     }

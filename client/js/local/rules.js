@@ -2,6 +2,7 @@
 // (server/src/services/*.js) y la base de datos (db/schema.sql). Los mensajes son los mismos.
 // Hay pruebas que comparan estas reglas con las del servidor: si cambias unas, cambia las otras.
 import { TECHNIQUES } from './catalog.js';
+import { isNicknameClean } from './nicknameFilter.js';
 
 // Error con código HTTP, como el del servidor. local/api.js lo convierte en el error que ven las pantallas.
 export class HttpError extends Error {
@@ -314,7 +315,9 @@ const HAS_LETTER_OR_DIGIT = new RegExp(`[${LETTERS}]`);
 const LOOKS_LIKE_DOMAIN = /\.[A-Za-z]{2}/;
 
 // Devuelve el apodo limpio (o null si lo dejó vacío) o lanza un 400 con un mensaje para la persona.
-export function cleanNickname(value) {
+// filtered: false omite el filtro de apodos ofensivos. Solo se usa al leer lo que ya estaba guardado
+// en el dispositivo (así un apodo anterior al filtro no hace que los datos se vean dañados).
+export function cleanNickname(value, { filtered = true } = {}) {
   if (value === null) return null;
   if (typeof value !== 'string') throw new HttpError(400, 'El apodo debe ser texto');
   const nickname = value.normalize('NFC').trim().replace(/ {2,}/g, ' ');
@@ -332,6 +335,7 @@ export function cleanNickname(value) {
   if (LOOKS_LIKE_DOMAIN.test(nickname)) {
     throw new HttpError(400, 'El apodo no puede parecer un enlace: después de un punto no pueden ir dos letras');
   }
+  if (filtered && !isNicknameClean(nickname)) throw new HttpError(400, 'Ese apodo no está permitido. Prueba con otro.');
   return nickname;
 }
 

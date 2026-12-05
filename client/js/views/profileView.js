@@ -3,6 +3,11 @@ import { userMessage } from '../errors.js';
 import { h, toast } from '../ui.js';
 import { createNavMenu } from '../nav.js';
 import { AVATARS, avatarEmoji, avatarLabel } from '../avatars.js';
+import { LOCAL_MODE } from '../local/mode.js';
+import { signOut } from '../auth.js';
+import { stopFocus } from '../focus.js';
+import { CONFIRM_WORD } from '../privacyNotice.js';
+import { askDeleteAccount, openNoticeDialog } from '../onlineDialogs.js';
 
 // Pantalla de perfil: avatar y apodo. Se guarda con el botón «Guardar» (no hay guardado automático).
 // Aquí nunca se usa el correo ni display_name: el único nombre de la persona es su apodo.
@@ -109,6 +114,32 @@ export async function buildProfile() {
     }
   }
 
+  // ---------- Privacidad y datos (solo con cuenta) ----------
+  // Borrar la cuenta quita todo en el servidor; aquí se apaga el enfoque guardado en el dispositivo y
+  // se cierra la sesión (la cuenta ya no existe).
+  async function onDeleteAccount() {
+    const deleted = await askDeleteAccount({
+      onConfirm: async () => {
+        await api.post('/account/delete', { confirm: CONFIRM_WORD });
+      },
+    });
+    if (!deleted) return;
+    stopFocus();
+    toast('Tu cuenta y tus datos se borraron', 'success');
+    await signOut();
+  }
+
+  const privacy = LOCAL_MODE
+    ? null
+    : h(
+        'section',
+        { class: 'card stack' },
+        h('h2', {}, 'Privacidad y datos'),
+        h('p', { class: 'muted small' }, 'Si activas el modo online, tus amigos solo ven tu apodo, avatar y rango. Nunca tu correo ni tus tareas.'),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: openNoticeDialog }, 'Leer el aviso de privacidad'),
+        h('button', { type: 'button', class: 'btn btn-danger btn-block', onclick: onDeleteAccount }, 'Borrar mi cuenta y mis datos'),
+      );
+
   // ---------- Armado de la pantalla ----------
   const nav = createNavMenu();
   const form = h(
@@ -133,6 +164,7 @@ export async function buildProfile() {
     h('header', { class: 'topbar' }, h('a', { class: 'back', href: '#/' }, '← Mis tareas'), nav.el),
     h('h1', {}, 'Tu perfil'),
     form,
+    privacy,
   );
 
   update();

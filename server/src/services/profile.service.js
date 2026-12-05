@@ -1,4 +1,5 @@
 import { HttpError, fromSupabase } from '../utils/errors.js';
+import { isNicknameClean } from '../utils/nicknameFilter.js';
 
 // Perfil público del usuario: apodo y avatar (tabla public_profiles). Es lo único que otras
 // personas podrán llegar a ver. NUNCA uses aquí display_name ni el correo (ver db/schema.sql).
@@ -21,6 +22,7 @@ const NICKNAME_CHARS = new RegExp(`^[${LETTERS} _.-]+$`);
 const HAS_LETTER_OR_DIGIT = new RegExp(`[${LETTERS}]`);
 const LOOKS_LIKE_DOMAIN = /\.[A-Za-z]{2}/;
 const FIELDS = 'nickname, avatar';
+const NICKNAME_NOT_ALLOWED = 'Ese apodo no está permitido. Prueba con otro.';
 
 function withDefaults(row) {
   return { nickname: row?.nickname ?? null, avatar: row?.avatar ?? DEFAULT_AVATAR };
@@ -47,7 +49,17 @@ export function cleanNickname(value) {
   if (LOOKS_LIKE_DOMAIN.test(nickname)) {
     throw new HttpError(400, 'El apodo no puede parecer un enlace: después de un punto no pueden ir dos letras');
   }
+  if (!isNicknameClean(nickname)) throw new HttpError(400, NICKNAME_NOT_ALLOWED);
   return nickname;
+}
+
+// Un apodo guardado antes del filtro de apodos que no lo pasa: la base de datos no deja guardar
+// ningún cambio del perfil (ni siquiera el avatar) hasta que se cambie.
+function profileError(error) {
+  if (error.code === '23514' && String(error.message).includes('public_profiles_nickname_clean_check')) {
+    return new HttpError(400, 'Tu apodo actual no está permitido. Cámbialo para poder guardar tu perfil.');
+  }
+  return fromSupabase(error);
 }
 
 export async function getProfile(db, userId) {
@@ -72,12 +84,12 @@ export async function updateProfile(db, userId, body = {}) {
   // nickname y avatar. Se intenta actualizar y, si todavía no hay fila, se crea.
   const update = () => db.from('public_profiles').update(input).eq('user_id', userId).select(FIELDS).maybeSingle();
   let result = await update();
-  if (result.error) throw fromSupabase(result.error);
+  if (result.error) throw profileError(result.error);
   if (!result.data) {
     result = await db.from('public_profiles').insert({ user_id: userId, ...input }).select(FIELDS).single();
     // Dos guardados a la vez por primera vez: el otro ganó la creación, así que ahora sí hay fila.
     if (result.error?.code === '23505') result = await update();
-    if (result.error) throw fromSupabase(result.error);
+    if (result.error) throw profileError(result.error);
     if (!result.data) throw new HttpError(500, 'No se pudo guardar el perfil');
   }
   return withDefaults(result.data);

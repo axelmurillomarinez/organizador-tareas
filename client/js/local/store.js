@@ -184,7 +184,7 @@ function readProfile(raw) {
   let nickname = null;
   if (raw.nickname != null) {
     try {
-      nickname = cleanNickname(raw.nickname);
+      nickname = cleanNickname(raw.nickname, { filtered: false });
     } catch {
       problem('el apodo del perfil no es válido');
     }

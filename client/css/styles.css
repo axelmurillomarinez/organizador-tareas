@@ -1119,3 +1119,91 @@ body.has-focus-card {
   align-items: center;
   gap: 8px;
 }
+
+/* ---------- Amigos y privacidad ---------- */
+.plain-list {
+  display: grid;
+  gap: 6px;
+  padding-left: 1.25em;
+  margin: 0;
+}
+.friend-code {
+  display: block;
+  padding: 14px 12px;
+  font: 700 1.75rem/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-align: center;
+  letter-spacing: 0.12em;
+  overflow-wrap: anywhere;
+  user-select: all;
+  background: var(--accent-soft);
+  border-radius: 10px;
+}
+.people {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.person-item {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.person-info {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+}
+.person-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.person-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.card-sub {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.check-row input[type='checkbox'] {
+  flex: none;
+  width: 22px;
+  min-height: 22px;
+  height: 22px;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.notice-dialog {
+  width: min(520px, calc(100% - 32px));
+}
+.notice-scroll {
+  max-height: 38dvh;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.notice-section h3 {
+  margin: 0;
+  font-size: 1rem;
+}

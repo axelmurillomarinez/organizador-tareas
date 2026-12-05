@@ -1,0 +1,93 @@
+// Aviso de privacidad y constantes del modo online.
+//
+// MIN_AGE y NOTICE_VERSION deben ser los mismos que en server/src/services/online.service.js (una
+// prueba lo comprueba). Si cambias el texto del aviso de forma importante, sube NOTICE_VERSION en
+// los dos lugares: la base de datos guarda qué versión aceptó cada persona.
+//
+// Este texto es un borrador claro, no asesoría legal. Antes de abrir la app a mucha gente conviene
+// que lo revise alguien con conocimientos legales.
+import { h } from './ui.js';
+
+export const MIN_AGE = 13;
+export const NOTICE_VERSION = 1;
+
+// Lo que hay que escribir para borrar la cuenta (igual que CONFIRM_WORD en online.service.js).
+export const CONFIRM_WORD = 'BORRAR';
+
+// PENDIENTE: escribe aquí el correo al que las personas pueden pedir ver, corregir o borrar sus datos.
+export const CONTACT_EMAIL = '[CORREO DE CONTACTO]';
+
+// Cada sección: título, párrafos y, opcionalmente, una lista.
+export function noticeSections() {
+  return [
+    {
+      title: 'Quién es responsable',
+      paragraphs: [
+        `Esta aplicación la administra la persona que la publicó. Para cualquier duda o petición sobre tus datos, escribe a ${CONTACT_EMAIL}.`,
+      ],
+    },
+    {
+      title: 'Qué datos guardamos',
+      paragraphs: ['Si usas la app con cuenta, se guardan en la base de datos de la app:'],
+      items: [
+        'Tu correo y tu contraseña (la contraseña se guarda protegida: nadie puede leerla).',
+        'Tus tareas, notas, tarjetas, sesiones de enfoque y preferencias.',
+        'Tu perfil: apodo y avatar.',
+        `Si activas el modo online: tu código de amigo, tus amistades, solicitudes y personas bloqueadas, y que declaraste tener ${MIN_AGE} años o más. No guardamos tu edad real ni tu fecha de nacimiento.`,
+      ],
+    },
+    {
+      title: 'Para qué los usamos',
+      paragraphs: [
+        'Solo para que la app funcione: mostrarte tus tareas y tu rango y, si lo activas, conectarte con tus amigos. No vendemos tus datos ni mostramos publicidad.',
+        'Si usas la app sin cuenta, todo se guarda únicamente en tu dispositivo y no se envía a ningún servidor.',
+      ],
+    },
+    {
+      title: 'Qué ven tus amigos',
+      paragraphs: [
+        'Solo tu apodo, tu avatar y el nombre de tu rango. Nunca tu correo, tus tareas, tus notas ni cuántas tareas llevas.',
+        'Nadie puede buscarte por nombre o correo: solo quien tenga tu código de amigo puede enviarte una solicitud, y tú decides si la aceptas.',
+      ],
+    },
+    {
+      title: 'Servicios que usamos',
+      paragraphs: [
+        'Tus datos viven en Supabase (cuentas y base de datos) y la app se sirve desde Render. Para el inicio de sesión se carga una librería desde jsDelivr.',
+      ],
+    },
+    {
+      title: 'Tus controles',
+      paragraphs: ['Tú decides sobre tus datos, cuando quieras:'],
+      items: [
+        'Apaga el modo online: dejas de verte para tus amigos y ellos dejan de verte. No se borra nada.',
+        'Cambia tu código de amigo, quita amigos o bloquea a quien no quieras.',
+        'En «Perfil → Privacidad y datos» puedes borrar tu cuenta y todos tus datos. No se puede deshacer.',
+      ],
+    },
+    {
+      title: 'Menores de edad',
+      paragraphs: [
+        `El modo online es solo para personas de ${MIN_AGE} años o más. Si eres menor de 18 años, úsalo con conocimiento de tu madre, padre o tutor.`,
+      ],
+    },
+  ];
+}
+
+// El aviso como elementos de pantalla (el texto siempre se inserta como texto, nunca como HTML).
+export function renderNotice() {
+  return h(
+    'div',
+    { class: 'notice stack' },
+    noticeSections().map(({ title, paragraphs, items }) =>
+      h(
+        'section',
+        { class: 'notice-section stack' },
+        h('h3', {}, title),
+        paragraphs.map((text) => h('p', {}, text)),
+        items && h('ul', { class: 'plain-list' }, items.map((text) => h('li', {}, text))),
+      ),
+    ),
+    h('p', { class: 'muted small' }, `Versión ${NOTICE_VERSION} del aviso de privacidad.`),
+  );
+}
