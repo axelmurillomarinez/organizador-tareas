@@ -170,7 +170,8 @@ a {
   display: grid;
   gap: 6px;
 }
-.field > span {
+.field > span,
+.field > label {
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--muted);
@@ -260,6 +261,78 @@ textarea {
   padding: 8px 0;
   font-weight: 600;
   text-decoration: none;
+}
+
+/* ---------- Menú de navegación ---------- */
+.nav-menu {
+  position: relative;
+}
+.nav-menu > .btn {
+  gap: 0.5em;
+}
+.nav-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 180px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+}
+.nav-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.nav-item:hover:not(:disabled),
+.nav-item:focus-visible {
+  background: var(--accent-soft);
+}
+.nav-item[aria-current='page'] {
+  color: var(--accent-strong);
+}
+
+/* ---------- Mostrar u ocultar la contraseña ---------- */
+.password-field {
+  position: relative;
+}
+.password-field input {
+  padding-right: 88px;
+}
+.password-toggle {
+  appearance: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  min-width: 80px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  border-radius: 0 10px 10px 0;
+  cursor: pointer;
+}
+.password-toggle:hover {
+  color: var(--accent-strong);
 }
 
 /* ---------- Inicio de sesión ---------- */

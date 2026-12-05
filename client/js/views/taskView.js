@@ -15,6 +15,7 @@ import { pomodoroTool } from '../tools/pomodoro.js';
 import { notesTool } from '../tools/notes.js';
 import { cardsTool } from '../tools/cards.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
+import { createNavMenu } from '../nav.js';
 
 // Cada técnica de estudio tiene su herramienta
 const TOOLS = {
@@ -329,10 +330,18 @@ export async function buildTask(id) {
   window.addEventListener('pagehide', flushOnPageHide);
 
   // ---------- Armado de la pantalla ----------
+  // Antes de cerrar la sesión se guarda lo pendiente: sin sesión ya no se podría guardar.
+  const nav = createNavMenu({
+    beforeSignOut: async () => {
+      const saved = await flush();
+      if (!saved) toast('Hay cambios sin guardar. Revisa la tarea antes de salir.', 'error');
+      return saved;
+    },
+  });
   const el = h(
     'div',
     { class: 'view' },
-    h('a', { class: 'back', href: '#/' }, '← Mis tareas'),
+    h('div', { class: 'topbar' }, h('a', { class: 'back', href: '#/' }, '← Mis tareas'), nav.el),
     h(
       'form',
       {
@@ -366,6 +375,7 @@ export async function buildTask(id) {
     el,
     cleanup: () => {
       left = true;
+      nav.destroy();
       document.removeEventListener('visibilitychange', flushOnHide);
       window.removeEventListener('pagehide', flushOnPageHide);
       flush(); // lo que haya quedado pendiente no se pierde al salir

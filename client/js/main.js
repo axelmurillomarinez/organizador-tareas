@@ -1,4 +1,5 @@
 import { h } from './ui.js';
+import { userMessage } from './errors.js';
 import { initAuth, getSession, onAuthChange, signOut } from './auth.js';
 import { buildAuth } from './views/authView.js';
 import { buildHome } from './views/homeView.js';
@@ -17,7 +18,7 @@ function showError(error) {
       'div',
       { class: 'stack center' },
       h('h1', {}, 'Algo salió mal'),
-      h('p', { class: 'muted' }, error.message),
+      h('p', { class: 'muted' }, userMessage(error)),
       h(
         'div',
         { class: 'row row-center' },

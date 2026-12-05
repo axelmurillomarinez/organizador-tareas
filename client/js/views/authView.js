@@ -16,12 +16,32 @@ export function buildAuth() {
       placeholder: 'tucorreo@ejemplo.com',
     });
     const password = h('input', {
+      id: 'auth-password',
       type: 'password',
       required: true,
       minlength: 6,
       autocomplete: isLogin ? 'current-password' : 'new-password',
       placeholder: 'Mínimo 6 caracteres',
     });
+    // Botón para ver u ocultar lo que se escribe en la contraseña
+    let shown = false;
+    const toggle = h(
+      'button',
+      {
+        type: 'button',
+        class: 'password-toggle',
+        'aria-label': 'Mostrar contraseña',
+        // Evita que el botón le quite el foco al campo (en el celular se cerraría el teclado)
+        onmousedown: (event) => event.preventDefault(),
+        onclick: () => {
+          shown = !shown;
+          password.type = shown ? 'text' : 'password';
+          toggle.textContent = shown ? 'Ocultar' : 'Mostrar';
+          toggle.setAttribute('aria-label', shown ? 'Ocultar contraseña' : 'Mostrar contraseña');
+        },
+      },
+      'Mostrar',
+    );
     const submit = h('button', { type: 'submit', class: 'btn btn-primary' }, isLogin ? 'Iniciar sesión' : 'Crear cuenta');
 
     async function onSubmit(event) {
@@ -58,7 +78,13 @@ export function buildAuth() {
         'form',
         { class: 'card stack', onsubmit: onSubmit },
         h('label', { class: 'field' }, h('span', {}, 'Correo'), email),
-        h('label', { class: 'field' }, h('span', {}, 'Contraseña'), password),
+        // Un div con su label (y no un label que envuelva todo): el botón de mostrar no puede ir dentro de un label
+        h(
+          'div',
+          { class: 'field' },
+          h('label', { for: 'auth-password' }, 'Contraseña'),
+          h('div', { class: 'password-field' }, password, toggle),
+        ),
         submit,
       ),
       h(

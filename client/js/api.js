@@ -1,5 +1,6 @@
 // Cliente de nuestra API REST: agrega el token del usuario a cada petición.
 import { getAccessToken } from './auth.js';
+import { FriendlyError, CONNECTION_MESSAGE, apiErrorMessage } from './errors.js';
 
 async function request(method, path, body) {
   const token = await getAccessToken();
@@ -15,7 +16,7 @@ async function request(method, path, body) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new Error('No se pudo conectar con el servidor. ¿Sigue corriendo "npm run dev"?');
+    throw new FriendlyError(CONNECTION_MESSAGE);
   }
 
   if (response.status === 204) return null;
@@ -23,7 +24,7 @@ async function request(method, path, body) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401) window.dispatchEvent(new Event('auth:expired'));
-    const error = new Error(data.error || 'Ocurrió un error inesperado.');
+    const error = new FriendlyError(apiErrorMessage(response.status, data.error));
     error.status = response.status;
     throw error;
   }

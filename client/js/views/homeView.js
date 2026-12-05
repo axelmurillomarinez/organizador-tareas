@@ -1,10 +1,10 @@
 import { api } from '../api.js';
-import { signOut } from '../auth.js';
 import { getTechniques } from '../techniques.js';
 import { h, toast, celebrateCompletion, formatDeadline, isOverdue, scheduleFields, buildSchedule } from '../ui.js';
 import { openRanksDialog } from '../ranksDialog.js';
 import { createBoard } from '../board.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
+import { createNavMenu } from '../nav.js';
 
 const FILTERS = [
   ['all', 'Todas'],
@@ -362,6 +362,7 @@ export async function buildHome() {
   );
 
   // ---------- Armado de la pantalla ----------
+  const nav = createNavMenu();
   const el = h(
     'div',
     { class: 'view' },
@@ -369,7 +370,7 @@ export async function buildHome() {
       'header',
       { class: 'topbar' },
       h('h1', {}, 'Mis tareas'),
-      h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => signOut() }, 'Salir'),
+      nav.el,
     ),
     progressEl,
     form,
@@ -386,6 +387,7 @@ export async function buildHome() {
   return {
     el,
     cleanup: () => {
+      nav.destroy();
       board.destroy();
       closeGuidePanel();
     },
