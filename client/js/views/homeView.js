@@ -7,6 +7,7 @@ import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
 import { createNavMenu } from '../nav.js';
 import { stopFocusIf } from '../focus.js';
 import { DEFAULT_PROFILE, avatarEmoji } from '../avatars.js';
+import { LOCAL_MODE, isNoticeSeen, markNoticeSeen } from '../local/mode.js';
 
 const FILTERS = [
   ['all', 'Todas'],
@@ -372,6 +373,32 @@ export async function buildHome() {
     addButton,
   );
 
+  // ---------- Aviso de la primera vez (solo sin cuenta) ----------
+  // Se queda en la pantalla de inicio hasta que la persona lo cierra.
+  function buildLocalNotice() {
+    const dismiss = () => {
+      markNoticeSeen();
+      notice.remove();
+    };
+    const notice = h(
+      'section',
+      { class: 'card stack', 'aria-label': 'Aviso sobre tus datos' },
+      h('h2', {}, 'Tus datos están solo en este dispositivo'),
+      h(
+        'p',
+        {},
+        'Sin cuenta, tus tareas se guardan en este navegador y funcionan sin internet. Si borras los datos del navegador o cambias de teléfono, se pierden. Descarga una copia de seguridad de vez en cuando.',
+      ),
+      h(
+        'div',
+        { class: 'row' },
+        h('button', { type: 'button', class: 'btn btn-primary', onclick: dismiss }, 'Entendido'),
+        h('a', { class: 'btn btn-ghost', href: '#/device', onclick: markNoticeSeen }, 'Datos del dispositivo'),
+      ),
+    );
+    return notice;
+  }
+
   // ---------- Armado de la pantalla ----------
   const nav = createNavMenu();
   const el = h(
@@ -380,9 +407,11 @@ export async function buildHome() {
     h(
       'header',
       { class: 'topbar' },
-      h('h1', {}, 'Mis tareas'),
+      // Sin cuenta, una etiqueta recuerda dónde están los datos
+      h('div', { class: 'title-block' }, h('h1', {}, 'Mis tareas'), LOCAL_MODE && h('span', { class: 'chip' }, 'Sin cuenta')),
       nav.el,
     ),
+    LOCAL_MODE && !isNoticeSeen() && buildLocalNotice(),
     progressEl,
     form,
     filtersEl,

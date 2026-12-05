@@ -1,13 +1,17 @@
 // Menú de navegación de la barra superior (botón «Menú» con una lista desplegable).
 import { h } from './ui.js';
 import { signOut } from './auth.js';
+import { LOCAL_MODE, leaveLocalMode } from './local/mode.js';
 
 // Entradas del menú. Para agregar una pantalla nueva, suma una línea aquí: { label, href }.
 // «Salir» no está en la lista porque es una acción, no una pantalla: siempre va al final.
+// Sin cuenta hay una entrada más (copias de seguridad) y la última acción lleva a iniciar sesión.
 export const NAV_ITEMS = [
   { label: 'Inicio', href: '#/' },
   { label: 'Perfil', href: '#/profile' },
+  ...(LOCAL_MODE ? [{ label: 'Datos del dispositivo', href: '#/device' }] : []),
 ];
+const EXIT_LABEL = LOCAL_MODE ? 'Iniciar sesión o crear cuenta' : 'Salir';
 
 let menuCount = 0; // para dar un id distinto a cada menú
 
@@ -21,7 +25,7 @@ export function createNavMenu({ beforeSignOut } = {}) {
   const links = NAV_ITEMS.map(({ label, href }) =>
     h('a', { class: 'nav-item', role: 'menuitem', href, onclick: () => close(true) }, label),
   );
-  const exitButton = h('button', { type: 'button', class: 'nav-item', role: 'menuitem', onclick: onExit }, 'Salir');
+  const exitButton = h('button', { type: 'button', class: 'nav-item', role: 'menuitem', onclick: onExit }, EXIT_LABEL);
   const items = [...links, exitButton];
 
   const list = h('div', { class: 'nav-list', role: 'menu', id: listId, hidden: true }, ...items);
@@ -94,7 +98,9 @@ export function createNavMenu({ beforeSignOut } = {}) {
     exitButton.disabled = true;
     try {
       if (beforeSignOut && !(await beforeSignOut())) return;
-      await signOut();
+      // Sin cuenta no hay sesión que cerrar: se vuelve al inicio de sesión y los datos del dispositivo se conservan
+      if (LOCAL_MODE) leaveLocalMode();
+      else await signOut();
     } finally {
       exitButton.disabled = false;
     }

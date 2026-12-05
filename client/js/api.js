@@ -1,8 +1,12 @@
 // Cliente de nuestra API REST: agrega el token del usuario a cada petición.
+// Sin cuenta (modo local) no hay servidor: las mismas rutas se responden con los datos del dispositivo.
 import { getAccessToken } from './auth.js';
 import { FriendlyError, CONNECTION_MESSAGE, apiErrorMessage } from './errors.js';
+import { LOCAL_MODE } from './local/mode.js';
+import { localRequest } from './local/api.js';
 
 async function request(method, path, body) {
+  if (LOCAL_MODE) return localRequest(method, path, body);
   const token = await getAccessToken();
 
   let response;

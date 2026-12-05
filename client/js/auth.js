@@ -1,6 +1,9 @@
 // Autenticación con Supabase Auth. Los datos (tareas, rangos…) se piden a nuestra API.
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+// La librería de Supabase se descarga solo cuando hace falta (initAuth): en el modo sin cuenta no se
+// pide nada a internet, así que la app abre aunque no haya conexión.
 import { FriendlyError, CONNECTION_MESSAGE } from './errors.js';
+
+const SUPABASE_MODULE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
 let client;
 
@@ -16,6 +19,12 @@ export async function initAuth() {
     throw new FriendlyError('No se pudo cargar la configuración del servidor. Inténtalo de nuevo en unos segundos.');
   }
   const { supabaseUrl, supabaseAnonKey } = await response.json();
+  let createClient;
+  try {
+    ({ createClient } = await import(SUPABASE_MODULE));
+  } catch {
+    throw new FriendlyError(CONNECTION_MESSAGE);
+  }
   client = createClient(supabaseUrl, supabaseAnonKey);
 }
 

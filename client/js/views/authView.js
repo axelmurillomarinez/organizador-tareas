@@ -2,7 +2,8 @@ import { h, toast } from '../ui.js';
 import { signIn, signUp, authErrorMessage } from '../auth.js';
 
 // Pantalla de inicio de sesión / registro (correo y contraseña).
-export function buildAuth() {
+// onUseLocal: entra sin cuenta (los datos se quedan en este dispositivo). Si falla, lanza un error con mensaje.
+export function buildAuth({ onUseLocal } = {}) {
   const el = h('div', { class: 'auth' });
   let mode = 'login'; // 'login' | 'register'
 
@@ -104,7 +105,25 @@ export function buildAuth() {
           isLogin ? 'Regístrate' : 'Inicia sesión',
         ),
       ),
+      onUseLocal &&
+        h(
+          'div',
+          { class: 'stack center' },
+          h('p', { class: 'muted small' }, 'O úsala sin cuenta: tus tareas se guardan solo en este dispositivo y funcionan sin internet.'),
+          h('button', { type: 'button', class: 'btn btn-ghost', onclick: useLocal }, 'Usar sin cuenta'),
+        ),
     );
+  }
+
+  async function useLocal(event) {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await onUseLocal(); // recarga la página: si todo sale bien, no vuelve aquí
+    } catch (error) {
+      toast(error.message, 'error');
+      button.disabled = false;
+    }
   }
 
   draw();

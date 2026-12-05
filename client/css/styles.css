@@ -1042,3 +1042,11 @@ body.has-focus-card {
     animation: none !important;
   }
 }
+
+/* ---------- Modo sin cuenta ---------- */
+.title-block {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}

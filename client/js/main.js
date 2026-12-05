@@ -1,11 +1,13 @@
-import { h } from './ui.js';
+import { h, toast } from './ui.js';
 import { userMessage } from './errors.js';
 import { initAuth, getSession, onAuthChange, signOut } from './auth.js';
 import { buildAuth } from './views/authView.js';
 import { buildHome } from './views/homeView.js';
 import { buildTask } from './views/taskView.js';
 import { buildProfile } from './views/profileView.js';
+import { buildDevice } from './views/deviceView.js';
 import { resumeFocus, clearFocus } from './focus.js';
+import { LOCAL_MODE, LOCAL_USER_ID, enterLocalMode } from './local/mode.js';
 
 const app = document.getElementById('app');
 
@@ -14,7 +16,21 @@ let booted = false;
 let routeRun = 0; // identifica la navegación más reciente
 let cleanup = null; // limpieza de la vista actual (temporizadores, etc.)
 
+// Entrar sin cuenta desde la pantalla de error (por ejemplo, si no hay internet al abrir la app)
+async function useLocal(event) {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await enterLocalMode(); // recarga la página
+  } catch (error) {
+    toast(userMessage(error), 'error');
+    button.disabled = false;
+  }
+}
+
 function showError(error) {
+  // Si la app no pudo ni arrancar (sin internet, por ejemplo), se puede entrar sin cuenta
+  const offerLocal = !booted && !LOCAL_MODE;
   app.replaceChildren(
     h(
       'div',
@@ -26,7 +42,20 @@ function showError(error) {
         { class: 'row row-center' },
         h('button', { type: 'button', class: 'btn btn-primary', onclick: () => (booted ? route() : boot()) }, 'Reintentar'),
         h('a', { class: 'btn btn-ghost', href: '#/' }, 'Ir al inicio'),
+        // Sin cuenta, si los datos del dispositivo no se pueden leer, ahí se pueden descargar o borrar
+        LOCAL_MODE && h('a', { class: 'btn btn-ghost', href: '#/device' }, 'Datos del dispositivo'),
       ),
+      offerLocal &&
+        h(
+          'div',
+          { class: 'stack' },
+          h(
+            'p',
+            { class: 'muted small' },
+            'También puedes usar la app sin cuenta: verás solo lo que tengas guardado en este dispositivo, no las tareas de tu cuenta.',
+          ),
+          h('button', { type: 'button', class: 'btn btn-ghost', onclick: useLocal }, 'Usar sin cuenta'),
+        ),
     ),
   );
 }
@@ -40,11 +69,12 @@ async function route() {
   try {
     let view;
     if (!loggedIn) {
-      view = buildAuth();
+      view = buildAuth({ onUseLocal: enterLocalMode });
     } else {
       const match = location.hash.match(/^#\/task\/([\w-]+)$/);
       if (match) view = await buildTask(match[1]);
       else if (location.hash === '#/profile') view = await buildProfile();
+      else if (location.hash === '#/device' && LOCAL_MODE) view = await buildDevice();
       else view = await buildHome();
     }
     // Si mientras cargaba el usuario navegó a otra pantalla, se descarta esta
@@ -60,7 +90,20 @@ async function route() {
   }
 }
 
+// Sin cuenta: no hay sesión ni servidor. Todo vive en este dispositivo y la app abre sin internet.
+function bootLocal() {
+  loggedIn = true;
+  resumeFocus(LOCAL_USER_ID);
+  window.addEventListener('hashchange', route);
+  booted = true;
+  route();
+}
+
 async function boot() {
+  if (LOCAL_MODE) {
+    bootLocal();
+    return;
+  }
   try {
     await initAuth();
     const session = await getSession();
