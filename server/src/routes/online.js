@@ -5,6 +5,8 @@ import {
   disableOnline,
   regenerateCode,
   listFriends,
+  getRanking,
+  setRankingVisibility,
   listRequests,
   sendRequest,
   acceptRequest,
@@ -19,7 +21,7 @@ import {
   reportFriend,
 } from '../services/online.service.js';
 
-// Modo online: amigos por código o enlace de invitación, bloqueos y reportes. Montado en /api/online.
+// Modo online: amigos por código o enlace de invitación, ranking mensual, bloqueos y reportes. Montado en /api/online.
 const router = Router();
 
 router.get('/', async (req, res) => {
@@ -40,6 +42,16 @@ router.post('/code', async (req, res) => {
 
 router.get('/friends', async (req, res) => {
   res.json(await listFriends(req.db));
+});
+
+// Ranking del mes entre tú y tus amigos. Solo aparecen quienes aceptaron el aviso nuevo y no salieron.
+router.get('/ranking', async (req, res) => {
+  res.json(await getRanking(req.db));
+});
+
+// body: { visible: boolean } → salir del ranking o volver a aparecer
+router.put('/ranking/visibility', async (req, res) => {
+  res.json(await setRankingVisibility(req.db, req.body ?? {}));
 });
 
 router.get('/requests', async (req, res) => {

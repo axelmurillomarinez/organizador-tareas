@@ -1,18 +1,19 @@
 import { HttpError, fromSupabase } from '../utils/errors.js';
 import { DEFAULT_AVATAR } from './profile.service.js';
 
-// Modo online: amigos por código o enlace de invitación, bloqueos, reportes y borrado de la cuenta
-// (los grupos están en groups.service.js, que usa los mismos ayudantes de aquí).
+// Modo online: amigos por código o enlace de invitación, bloqueos, reportes, ranking mensual entre
+// amigos y borrado de la cuenta (los grupos están en groups.service.js, que usa los mismos ayudantes de aquí).
 // Todo pasa por funciones de la base de datos (db/schema.sql, secciones «Amigos online» e
 // «Invitaciones por enlace, reportes y grupos o clases»): las tablas
 // no se pueden leer ni escribir directamente. Lo único que se ve de otra persona es su apodo, su
-// avatar y el nombre de su rango. NUNCA devuelvas aquí el correo, display_name ni tareas.
+// avatar y el nombre de su rango y, solo en el ranking mensual de amigos, cuántas tareas completó
+// ese mes. NUNCA devuelvas aquí el correo, display_name, ids de personas ni el contenido de tareas.
 
 // Edad mínima que la persona declara y versión del aviso de privacidad. Deben ser las mismas que
 // client/js/privacyNotice.js (hay una prueba que lo comprueba) y, en la base, enable_online exige
 // al menos MIN_AGE años.
 export const MIN_AGE = 13;
-export const NOTICE_VERSION = 2;
+export const NOTICE_VERSION = 3;
 export const CONFIRM_WORD = 'BORRAR';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,6 +38,8 @@ const REASONS = {
   friend_limit: [409, 'Llegaste al máximo de 50 amigos'],
   unavailable: [409, 'No se pudo completar la acción con esa persona'],
   not_found: [404, 'No se encontró: puede que ya haya cambiado. Actualiza la pantalla'],
+  // Ranking
+  bad_value: [400, 'Indica si quieres aparecer o no en el ranking'],
   // Invitaciones por enlace
   bad_token: [404, 'Este enlace no es válido. Pídele a tu amigo que te mande uno nuevo'],
   invite_closed: [410, 'Este enlace ya no sirve: caducó, se canceló o ya lo usó el máximo de personas. Pídele uno nuevo'],
@@ -82,6 +85,7 @@ const stateOf = (row) => ({
   friend_code: row?.enabled === true ? (row.friend_code ?? null) : null,
   age_declared: row?.age_declared ?? null,
   notice_version: row?.notice_version ?? null,
+  show_in_rankings: row?.show_in_rankings !== false,
 });
 
 export const withAvatar = (row) => ({ ...row, avatar: row.avatar ?? DEFAULT_AVATAR });
@@ -168,6 +172,49 @@ export async function removeFriendship(db, id) {
 export async function listFriends(db) {
   const data = await rpc(db, 'list_friends', {});
   return sortByNickname((data ?? []).map(withAvatar));
+}
+
+// ---------- Ranking mensual entre amigos ----------
+
+// Qué devuelve la base de datos de cada fila del ranking. Se copian solo estos campos (nunca ids de
+// personas): lo único nuevo que ven los amigos es cuántas tareas completaste en el mes.
+const RANKING_FIELDS = ['position', 'nickname', 'avatar', 'rank_id', 'rank_name', 'tasks', 'is_me'];
+
+// Mismo puesto → primero tú, luego orden alfabético en español; sin apodo, al final.
+export function sortRanking(rows) {
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => {
+      if (a.row.position !== b.row.position) return a.row.position - b.row.position;
+      if (a.row.is_me !== b.row.is_me) return a.row.is_me ? -1 : 1;
+      const an = a.row.nickname;
+      const bn = b.row.nickname;
+      if (an == null && bn == null) return a.index - b.index;
+      if (an == null) return 1;
+      if (bn == null) return -1;
+      return collator.compare(an, bn) || a.index - b.index;
+    })
+    .map(({ row }) => row);
+}
+
+// { month: 'AAAA-MM', joined, daily_cap, rows }. joined = false (y sin filas) si la persona no
+// aparece en el ranking (aviso viejo o salió): así tampoco ve a los demás.
+export async function getRanking(db) {
+  const result = await rpcAction(db, 'get_friends_ranking', {});
+  // Si no apareces, tampoco ves a nadie (la base ya lo garantiza; aquí se vuelve a asegurar).
+  const rows = (result.joined === true ? (result.rows ?? []) : []).map((row) => withAvatar(Object.fromEntries(RANKING_FIELDS.map((key) => [key, row[key] ?? null]))));
+  return {
+    month: result.month,
+    joined: result.joined === true,
+    daily_cap: result.daily_cap,
+    rows: sortRanking(rows),
+  };
+}
+
+// body: { visible: true | false } → salir del ranking o volver a aparecer. Responde el estado del modo online.
+export async function setRankingVisibility(db, body = {}) {
+  if (typeof body.visible !== 'boolean') throw failure('bad_value');
+  return stateOf(await rpcAction(db, 'set_ranking_visibility', { p_visible: body.visible }));
 }
 
 // ---------- Bloqueos ----------

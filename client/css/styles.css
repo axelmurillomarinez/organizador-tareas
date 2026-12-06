@@ -1173,6 +1173,31 @@ body.has-focus-card {
   flex-wrap: wrap;
   gap: 8px;
 }
+/* Ranking mensual de amigos: puesto, persona y número de tareas */
+.ranking-item {
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+}
+.ranking-item .person {
+  gap: 10px;
+}
+.rank-pos {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--muted);
+}
+.rank-count {
+  display: grid;
+  justify-items: end;
+  line-height: 1.2;
+}
+.rank-count strong {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
 .card-sub {
   margin: 0;
   font-size: 0.9375rem;

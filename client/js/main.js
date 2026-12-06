@@ -94,6 +94,7 @@ async function route() {
       else if (location.hash === '#/profile') view = await buildProfile();
       else if (!LOCAL_MODE && location.hash === '#/friends') view = await buildFriends('friends');
       else if (!LOCAL_MODE && location.hash === '#/friends/groups') view = await buildFriends('groups');
+      else if (!LOCAL_MODE && location.hash === '#/friends/ranking') view = await buildFriends('ranking');
       else if (location.hash === '#/device' && LOCAL_MODE) view = await buildDevice();
       else view = await buildHome();
     }

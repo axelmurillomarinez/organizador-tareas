@@ -52,7 +52,7 @@ export async function buildJoin(token) {
     if (state.enabled && (state.notice_version ?? 0) >= NOTICE_VERSION) return true;
     const accepted = await askEnableOnline(
       state.enabled
-        ? { title: 'El aviso de privacidad cambió', intro: 'Ahora incluye grupos, invitaciones por enlace y reportes. Léelo para continuar.', confirmLabel: 'Aceptar' }
+        ? { title: 'El aviso de privacidad cambió', intro: 'Ahora incluye el ranking mensual entre amigos, además de grupos, invitaciones por enlace y reportes. Léelo para continuar.', confirmLabel: 'Aceptar' }
         : {},
     );
     if (!accepted) return false;

@@ -58,7 +58,7 @@ function checkbox(id, text, onchange) {
 // Sirve también para aceptar una versión nueva del aviso: pasa otro título, texto y botón.
 export function askEnableOnline({
   title = 'Activar el modo online',
-  intro = 'Tus amigos verán solo tu apodo, tu avatar y tu rango. Puedes apagarlo cuando quieras.',
+  intro = 'Tus amigos verán tu apodo, tu avatar y tu rango y, en el ranking mensual, cuántas tareas completas (solo el número). Puedes apagarlo o salir del ranking cuando quieras.',
   confirmLabel = 'Activar',
 } = {}) {
   return openDialog({

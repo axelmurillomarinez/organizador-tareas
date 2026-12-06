@@ -7,12 +7,14 @@ import { askEnableOnline, openNoticeDialog, openDialog } from '../onlineDialogs.
 import { copyText } from '../invite.js';
 import { person, openInviteDialog, pickPerson, askReportReason } from '../socialDialogs.js';
 import { buildGroupsPanel } from './groupsView.js';
+import { buildRankingPanel } from './rankingView.js';
 
-// Pantalla de amigos (solo con cuenta). Tiene dos pestañas: «Amigos» y «Grupos». Con el modo online
-// apagado solo explica y pide aceptar el aviso. Con el modo encendido, la pestaña Amigos muestra
+// Pantalla de amigos (solo con cuenta). Tiene tres pestañas: «Amigos», «Grupos» y «Ranking». Con el
+// modo online apagado solo explica y pide aceptar el aviso. Con el modo encendido, la pestaña Amigos muestra
 // tus amigos, solicitudes, tu código y cómo agregar a alguien; arriba a la izquierda va «Invitar
 // amigos» y a la derecha «Configuración de amigos» (reportar, bloquear y los bloqueados), con el
-// menú de siempre debajo. Lo único que se ve de otra persona es su apodo, su avatar y el nombre de su rango.
+// menú de siempre debajo. Lo único que se ve de otra persona es su apodo, su avatar y el nombre de su
+// rango y, en el ranking mensual, cuántas tareas completó ese mes.
 
 const formatCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
 
@@ -32,6 +34,7 @@ export async function buildFriends(tab = 'friends') {
   let state = await api.get('/online'); // { enabled, friend_code, ... } (si falla, main.js ofrece «Reintentar»)
   let lists = state.enabled ? await loadLists() : null;
   let panel = null; // pestaña Grupos
+  let rankPanel = null; // pestaña Ranking
   let busy = false;
   let nav = null;
 
@@ -87,7 +90,7 @@ export async function buildFriends(tab = 'friends') {
   async function acceptNotice() {
     const accepted = await askEnableOnline({
       title: 'El aviso de privacidad cambió',
-      intro: 'Ahora incluye grupos, invitaciones por enlace y reportes. Léelo para usar esas funciones.',
+      intro: 'Ahora incluye el ranking mensual entre amigos, además de grupos, invitaciones por enlace y reportes. Léelo para usar esas funciones.',
       confirmLabel: 'Aceptar',
     });
     if (!accepted) return false;
@@ -136,7 +139,7 @@ export async function buildFriends(tab = 'friends') {
         'ul',
         { class: 'plain-list' },
         h('li', {}, 'Tus amigos y los miembros de tus grupos solo ven tu apodo, tu avatar y tu rango.'),
-        h('li', {}, 'Nunca ven tu correo, tus tareas ni tus notas.'),
+        h('li', {}, 'Nunca ven tu correo, tus tareas ni tus notas. En el ranking mensual de amigos ven cuántas tareas completaste en el mes (solo el número) y puedes salirte cuando quieras.'),
         h('li', {}, 'Nadie puede buscarte: solo quien tenga tu código o tu enlace puede agregarte.'),
         h('li', {}, 'Lo puedes apagar cuando quieras.'),
       ),
@@ -180,7 +183,7 @@ export async function buildFriends(tab = 'friends') {
         }),
       ),
       h('p', { class: 'muted small' }, 'Compártelo solo con personas que conozcas. Quien lo tenga puede enviarte una solicitud; tú decides si la aceptas.'),
-      h('p', { class: 'muted small' }, 'Tus amigos ven tu apodo, avatar y rango. ', h('a', { href: '#/profile' }, 'Cámbialos en tu perfil'), '.'),
+      h('p', { class: 'muted small' }, 'Tus amigos ven tu apodo, avatar y rango, y en el ranking cuántas tareas completaste en el mes. ', h('a', { href: '#/profile' }, 'Cambia tu apodo y avatar en tu perfil'), '.'),
     );
   }
 
@@ -435,7 +438,7 @@ export async function buildFriends(tab = 'friends') {
   function renderTabs() {
     const link = (key, label, href) =>
       h('a', { class: 'segment', href, 'aria-current': tab === key ? 'page' : null }, label);
-    tabsEl.replaceChildren(link('friends', 'Amigos', '#/friends'), link('groups', 'Grupos', '#/friends/groups'));
+    tabsEl.replaceChildren(link('friends', 'Amigos', '#/friends'), link('groups', 'Grupos', '#/friends/groups'), link('ranking', 'Ranking', '#/friends/ranking'));
     tabsEl.hidden = !state.enabled;
   }
 
@@ -459,7 +462,7 @@ export async function buildFriends(tab = 'friends') {
         h('button', { type: 'button', class: 'btn btn-primary', onclick: withNotice(openInviteDialog) }, 'Invitar amigos'),
         nav.el,
       );
-    } else {
+    } else if (tab === 'groups') {
       nav = createNavMenu();
       top.replaceChildren(
         panel
@@ -467,23 +470,34 @@ export async function buildFriends(tab = 'friends') {
           : back,
         nav.el,
       );
+    } else {
+      nav = createNavMenu();
+      top.replaceChildren(back, nav.el);
     }
   }
+
+  // Tarjeta que pide aceptar el aviso nuevo antes de usar una pestaña
+  const noticeGate = (heading, text) =>
+    h(
+      'section',
+      { class: 'card stack' },
+      h('h2', {}, heading),
+      h('p', {}, text),
+      h('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: acceptNotice }, 'Leer y aceptar'),
+    );
 
   function renderContent() {
     if (!state.enabled) {
       content.replaceChildren(renderOff());
     } else if (tab === 'groups') {
       content.replaceChildren(
-        panel
-          ? panel.el
-          : h(
-              'section',
-              { class: 'card stack' },
-              h('h2', {}, 'Grupos o clases'),
-              h('p', {}, 'El aviso de privacidad cambió: ahora incluye grupos, invitaciones y reportes. Léelo y acéptalo para usar los grupos.'),
-              h('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: acceptNotice }, 'Leer y aceptar'),
-            ),
+        panel ? panel.el : noticeGate('Grupos o clases', 'El aviso de privacidad cambió. Léelo y acéptalo para usar los grupos.'),
+      );
+    } else if (tab === 'ranking') {
+      content.replaceChildren(
+        rankPanel
+          ? rankPanel.el
+          : noticeGate('Ranking mensual', 'El aviso de privacidad cambió: ahora explica el ranking mensual entre amigos. Léelo y acéptalo para verlo.'),
       );
     } else {
       content.replaceChildren(...[renderFriends(), renderRequests(), renderCode(), renderAdd(), renderPrivacy()].filter(Boolean));
@@ -491,14 +505,21 @@ export async function buildFriends(tab = 'friends') {
   }
 
   const setTitle = () => {
-    title.textContent = tab === 'groups' && state.enabled ? 'Grupos' : 'Amigos';
+    title.textContent = !state.enabled ? 'Amigos' : tab === 'groups' ? 'Grupos' : tab === 'ranking' ? 'Ranking' : 'Amigos';
   };
+
+  // Solo se arma el panel de la pestaña abierta, y solo si la persona ya aceptó el aviso vigente
+  async function buildPanels() {
+    const ready = state.enabled && !needsNotice();
+    panel = ready && tab === 'groups' ? await buildGroupsPanel() : null;
+    rankPanel = ready && tab === 'ranking' ? await buildRankingPanel({ onState: (next) => { state = next; } }) : null;
+  }
 
   // Vuelve a cargar todo y a dibujar la pantalla (al activar el modo o aceptar el aviso nuevo)
   async function mount() {
     state = await api.get('/online');
     lists = state.enabled ? await loadLists() : null;
-    panel = state.enabled && tab === 'groups' && !needsNotice() ? await buildGroupsPanel() : null;
+    await buildPanels();
     setTitle();
     renderTabs();
     renderTop();
@@ -514,7 +535,7 @@ export async function buildFriends(tab = 'friends') {
   }
 
   setTitle();
-  panel = state.enabled && tab === 'groups' && !needsNotice() ? await buildGroupsPanel() : null;
+  await buildPanels();
   renderTabs();
   renderTop();
   renderContent();

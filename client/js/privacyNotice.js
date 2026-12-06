@@ -9,7 +9,7 @@
 import { h } from './ui.js';
 
 export const MIN_AGE = 13;
-export const NOTICE_VERSION = 2;
+export const NOTICE_VERSION = 3;
 
 // Lo que hay que escribir para borrar la cuenta (igual que CONFIRM_WORD en online.service.js).
 export const CONFIRM_WORD = 'BORRAR';
@@ -35,6 +35,7 @@ export function noticeSections() {
         'Tu perfil: apodo y avatar.',
         `Si activas el modo online: tu código de amigo, tus amistades, solicitudes y personas bloqueadas, y que declaraste tener ${MIN_AGE} años o más. No guardamos tu edad real ni tu fecha de nacimiento.`,
         'Si usas grupos, invitaciones y reportes: los grupos en los que estás o que creaste, tus enlaces de invitación y los reportes que envías.',
+        'Si estás en el ranking mensual de amigos: si quieres aparecer o no. El número de tareas del mes no se guarda aparte: se calcula en el momento con tus tareas completadas.',
       ],
     },
     {
@@ -47,14 +48,23 @@ export function noticeSections() {
     {
       title: 'Qué ven tus amigos',
       paragraphs: [
-        'Solo tu apodo, tu avatar y el nombre de tu rango. Nunca tu correo, tus tareas, tus notas ni cuántas tareas llevas.',
+        'Solo tu apodo, tu avatar y el nombre de tu rango. Nunca tu correo, tus tareas ni tus notas.',
+        'Si apareces en el ranking mensual, también ven cuántas tareas completaste en el mes (solo el número, nunca cuáles).',
         'Nadie puede buscarte por nombre o correo: solo quien tenga tu código de amigo puede enviarte una solicitud, y tú decides si la aceptas.',
+      ],
+    },
+    {
+      title: 'Ranking mensual entre amigos',
+      paragraphs: [
+        'El ranking compara cuántas tareas completó cada quien en el mes, solo entre tú y tus amigos. No lo ven los miembros de tus grupos ni personas que no sean tus amigos.',
+        'Para evitar trampas cuentan hasta 10 tareas por día, y el mes y el día se cuentan con la hora de Ciudad de México. El número vuelve a cero el día 1 de cada mes. Si borras una tarea completada o la marcas como pendiente, tu número baja.',
+        'Aparecen las personas que tienen el modo online activo y aceptaron esta versión del aviso. Puedes salir del ranking cuando quieras en «Amigos → Ranking»: entonces tus amigos dejan de ver tu número y tú dejas de ver el suyo. Puedes volver cuando quieras.',
       ],
     },
     {
       title: 'Qué ven los miembros de tus grupos',
       paragraphs: [
-        'Lo mismo que tus amigos: tu apodo, tu avatar y el nombre de tu rango. Estar en el mismo grupo no los convierte en tus amigos. Las personas que bloqueas no te ven en el grupo y tú no las ves a ellas.',
+        'Lo mismo que tus amigos, menos el ranking mensual: tu apodo, tu avatar y el nombre de tu rango. Estar en el mismo grupo no los convierte en tus amigos. Las personas que bloqueas no te ven en el grupo y tú no las ves a ellas.',
         'El creador de un grupo ve a todos sus miembros y puede expulsar a quien quiera; una persona expulsada no puede volver con el código. El código del grupo solo lo ve su creador.',
       ],
     },
@@ -82,6 +92,7 @@ export function noticeSections() {
       items: [
         'Apaga el modo online: dejas de verte para tus amigos y ellos dejan de verte. No se borra nada.',
         'Cambia tu código de amigo, quita amigos o bloquea a quien no quieras.',
+        'Sal del ranking mensual o vuelve a él cuando quieras, en «Amigos → Ranking».',
         'Cancela tu enlace de invitación o sal de un grupo cuando quieras. Si eres el creador y sales, el grupo pasa a la persona que lleva más tiempo en él, o se borra si no queda nadie.',
         'En «Perfil → Privacidad y datos» puedes borrar tu cuenta y todos tus datos. No se puede deshacer.',
       ],
