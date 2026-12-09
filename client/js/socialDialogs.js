@@ -1,4 +1,5 @@
-// Ventanas de amigos y grupos: invitar con enlace y QR, reportar, elegir a una persona y crear un grupo.
+// Ventanas de amigos y grupos: invitar con enlace y QR, reportar, elegir a una persona, crear un grupo
+// y cambiarle el nombre.
 // El texto de otras personas (apodos, nombres de grupo) siempre se inserta como texto con h(), nunca como HTML.
 import { h, toast } from './ui.js';
 import { api } from './api.js';
@@ -270,6 +271,59 @@ export function askCreateGroup({ onCreate }) {
         h('p', { class: 'muted small' }, 'Recibirás un código para compartir con tu clase o tu grupo. Puedes crear hasta 3 grupos y estar en hasta 5.'),
         h('div', { class: 'field' }, h('label', { for: 'group-name' }, 'Nombre del grupo'), input, error),
         create,
+        h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => close() }, 'Cancelar'),
+      );
+    },
+  });
+}
+
+// Ventana para cambiarle el nombre a un grupo (solo el creador, una vez cada 24 horas). onRename(name)
+// llama a la API; si falla, el error se muestra debajo del campo. Resuelve con el grupo renombrado o
+// undefined si se cancela.
+export function askRenameGroup({ name, onRename }) {
+  return openDialog({
+    title: 'Cambiar el nombre del grupo',
+    build: (close) => {
+      const input = h('input', {
+        type: 'text',
+        id: 'group-rename',
+        maxlength: 40,
+        autocomplete: 'off',
+        value: name,
+        'aria-describedby': 'group-rename-error',
+        oninput: update,
+      });
+      const error = h('p', { class: 'form-error', id: 'group-rename-error', role: 'alert', hidden: true });
+      const save = h('button', { type: 'submit', class: 'btn btn-primary btn-block', disabled: true }, 'Guardar nombre');
+      let busy = false;
+      const unchanged = () => input.value.trim() === '' || input.value.trim().replace(/\s+/g, ' ') === name;
+      function update() {
+        save.disabled = busy || unchanged();
+        error.hidden = true;
+      }
+      async function submit(event) {
+        event.preventDefault();
+        if (busy || unchanged()) return;
+        busy = true;
+        save.textContent = 'Guardando…';
+        update();
+        try {
+          close(await onRename(input.value));
+        } catch (err) {
+          error.textContent = userMessage(err);
+          error.hidden = false;
+        } finally {
+          busy = false;
+          save.textContent = 'Guardar nombre';
+          save.disabled = unchanged();
+        }
+      }
+      return h(
+        'form',
+        { class: 'stack', novalidate: true, onsubmit: submit },
+        h('p', { class: 'muted small' }, 'Todos los miembros verán el nombre nuevo. Solo puedes cambiarlo una vez cada 24 horas.'),
+        h('div', { class: 'field' }, h('label', { for: 'group-rename' }, 'Nombre del grupo'), input, error),
+        save,
         h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => close() }, 'Cancelar'),
       );
     },

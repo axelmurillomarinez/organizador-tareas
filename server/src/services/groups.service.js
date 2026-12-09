@@ -1,6 +1,6 @@
 import { HttpError } from '../utils/errors.js';
 import { DEFAULT_AVATAR } from './profile.service.js';
-import { rpc, rpcAction, assertId, cleanReason, sortByNickname } from './online.service.js';
+import { rpc, rpcAction, assertId, cleanReason, sortByNickname, formatRanking } from './online.service.js';
 
 // Grupos o clases. Todo pasa por funciones de la base de datos (db/schema.sql, sección
 // «Invitaciones por enlace, reportes y grupos o clases»). Entre miembros solo se ve el apodo, el
@@ -27,6 +27,8 @@ export async function listGroups(db) {
       name: g.name,
       is_creator: g.is_creator === true,
       code: g.is_creator === true ? (g.code ?? null) : null,
+      // Cuándo se renombró por última vez (solo para el creador): se puede renombrar una vez cada 24 horas
+      renamed_at: g.is_creator === true ? (g.renamed_at ?? null) : null,
       member_count: g.member_count ?? 0,
     }))
     .sort((a, b) => collator.compare(a.name, b.name) || a.id.localeCompare(b.id));
@@ -91,4 +93,37 @@ export async function blockMember(db, memberId) {
 export async function reportMember(db, memberId, body = {}) {
   await rpcAction(db, 'report_group_member', { p_member_id: assertId(memberId), p_reason: cleanReason(body.reason) });
   return { ok: true };
+}
+
+// ---------- Borrar, renombrar y ranking del grupo (fase 9) ----------
+
+// body: { name }. Solo el creador, una vez cada 24 horas; mismas reglas de nombre que al crear.
+export async function renameGroup(db, groupId, body = {}) {
+  if (typeof body.name !== 'string' || body.name.length > MAX_NAME_INPUT) {
+    throw new HttpError(400, 'El nombre del grupo debe tener entre 1 y 40 caracteres');
+  }
+  const result = await rpcAction(db, 'rename_group', { p_group_id: assertId(groupId), p_name: body.name });
+  return { id: result.id, name: result.name, renamed_at: result.renamed_at };
+}
+
+// Solo el creador. Los demás miembros verán un aviso «El grupo X fue borrado» al abrir la app.
+export async function deleteGroup(db, groupId) {
+  await rpcAction(db, 'delete_group', { p_group_id: assertId(groupId) });
+  return { ok: true };
+}
+
+// Avisos pendientes (por ahora solo «grupo borrado»). Cada aviso se entrega una sola vez: la base de
+// datos lo borra al leerlo.
+export async function takeGroupNotices(db) {
+  const result = await rpcAction(db, 'take_group_notices', {});
+  return (result.notices ?? []).map((n) => ({
+    kind: n.kind,
+    group_name: n.group_name,
+    created_at: n.created_at,
+  }));
+}
+
+// Ranking del mes dentro del grupo: misma forma que GET /api/online/ranking.
+export async function getGroupRanking(db, groupId) {
+  return formatRanking(await rpcAction(db, 'get_group_ranking', { p_group_id: assertId(groupId) }));
 }
