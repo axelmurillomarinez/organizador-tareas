@@ -2,20 +2,35 @@ import { api } from '../api.js';
 import { userMessage } from '../errors.js';
 import { h, toast } from '../ui.js';
 import { copyText } from '../invite.js';
-import { person, askReportReason, askCreateGroup } from '../socialDialogs.js';
+import { person, askReportReason, askCreateGroup, askRenameGroup } from '../socialDialogs.js';
+import { rankingRow, monthLabel } from './rankingView.js';
 
 // Pestaña «Grupos» de la pantalla Amigos: grupos o clases con código. Entre miembros solo se ve el
-// apodo, el avatar y el nombre de rango. El código solo lo ve el creador. Estar en un grupo no hace
-// amigos a sus miembros.
+// apodo, el avatar y el nombre de rango y, en el ranking del grupo, cuántas tareas completó cada quien
+// en el mes. El código solo lo ve el creador, y solo él puede renombrar (una vez cada 24 horas) o
+// borrar el grupo. Estar en un grupo no hace amigos a sus miembros.
 
 const formatCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
 const plural = (n) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
+const RENAME_EVERY_MS = 24 * 60 * 60 * 1000;
+
+// Cuándo puede volver a renombrar el creador (Date), o null si ya puede.
+function nextRenameAt(group) {
+  if (!group.renamed_at) return null;
+  const next = new Date(new Date(group.renamed_at).getTime() + RENAME_EVERY_MS);
+  return Number.isNaN(next.getTime()) || next <= new Date() ? null : next;
+}
+
+const whenText = (date) =>
+  date.toLocaleString('es', { weekday: 'long', hour: 'numeric', minute: '2-digit' });
 
 // Devuelve { el, createGroup }: createGroup lo usa el botón «Crear grupo» de la barra superior.
 export async function buildGroupsPanel() {
   let groups = await api.get('/groups'); // si falla, main.js ofrece «Reintentar»
   let openId = null; // grupo con los miembros desplegados
   let members = [];
+  let rankingId = null; // grupo con el ranking desplegado
+  let ranking = null;
   let busy = false;
   const el = h('div', { class: 'stack' });
 
@@ -31,6 +46,17 @@ export async function buildGroupsPanel() {
     } else {
       openId = null;
       members = [];
+    }
+    if (rankingId && groups.some((g) => g.id === rankingId)) {
+      try {
+        ranking = await api.get(`/groups/${rankingId}/ranking`);
+      } catch {
+        rankingId = null;
+        ranking = null;
+      }
+    } else {
+      rankingId = null;
+      ranking = null;
     }
   }
 
@@ -80,6 +106,83 @@ export async function buildGroupsPanel() {
     render();
   }
 
+  async function toggleRanking(group) {
+    if (busy) return;
+    if (rankingId === group.id) {
+      rankingId = null;
+      ranking = null;
+      render();
+      return;
+    }
+    busy = true;
+    try {
+      ranking = await api.get(`/groups/${group.id}/ranking`);
+      rankingId = group.id;
+    } catch (error) {
+      toast(userMessage(error), 'error');
+    }
+    busy = false;
+    render();
+  }
+
+  function rankingBlock() {
+    if (!ranking.joined) {
+      return h(
+        'div',
+        { class: 'stack' },
+        h('h3', { class: 'card-sub' }, 'Ranking del grupo'),
+        h('p', { class: 'muted small' }, 'Saliste del ranking: no ves el de tus grupos y nadie ve tu número. Puedes volver en la pestaña «Ranking».'),
+      );
+    }
+    return h(
+      'div',
+      { class: 'stack', 'aria-label': 'Ranking del grupo' },
+      h('h3', { class: 'card-sub' }, `Ranking de ${monthLabel(ranking.month).toLowerCase()}`),
+      h('p', { class: 'muted small' }, `Tareas completadas en el mes. Cuentan hasta ${ranking.daily_cap} por día y se reinicia el día 1 (hora de Ciudad de México).`),
+      h('ul', { class: 'people' }, ranking.rows.map(rankingRow)),
+      ranking.rows.length <= 1 &&
+        h('p', { class: 'muted small' }, 'Aún no hay más miembros en el ranking. Aparecen quienes tienen el modo online activo, aceptaron el aviso de privacidad actual y no salieron del ranking.'),
+    );
+  }
+
+  function adminRow(group) {
+    const next = nextRenameAt(group);
+    return h(
+      'div',
+      { class: 'stack' },
+      h(
+        'div',
+        { class: 'row' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-ghost',
+            disabled: Boolean(next),
+            'aria-label': `Cambiar el nombre del grupo ${group.name}`,
+            onclick: async () => {
+              if (busy) return;
+              const renamed = await askRenameGroup({ name: group.name, onRename: (name) => api.patch(`/groups/${group.id}`, { name }) });
+              if (!renamed) return;
+              toast(`El grupo ahora se llama «${renamed.name}»`, 'success');
+              await run(async () => {});
+            },
+          },
+          'Cambiar nombre',
+        ),
+        button('Borrar grupo', {
+          kind: 'btn-danger',
+          ariaLabel: `Borrar el grupo ${group.name}`,
+          onclick: () => {
+            if (!confirm(`¿Seguro que quieres borrar «${group.name}»? Se borra para todos los miembros y no se puede deshacer.`)) return;
+            run(() => api.delete(`/groups/${group.id}`), 'Grupo borrado');
+          },
+        }),
+      ),
+      next && h('p', { class: 'muted small' }, `Podrás cambiar el nombre otra vez el ${whenText(next)}.`),
+    );
+  }
+
   function memberRow(group, m) {
     const name = m.nickname ?? 'esta persona';
     const tags = [
@@ -125,6 +228,7 @@ export async function buildGroupsPanel() {
 
   function groupCard(group) {
     const open = openId === group.id;
+    const showRanking = rankingId === group.id && ranking;
     return h(
       'section',
       { class: 'card stack', 'aria-label': `Grupo ${group.name}` },
@@ -143,6 +247,11 @@ export async function buildGroupsPanel() {
           { type: 'button', class: 'btn btn-primary', 'aria-expanded': String(open), onclick: () => toggleMembers(group) },
           open ? 'Ocultar miembros' : 'Ver miembros',
         ),
+        h(
+          'button',
+          { type: 'button', class: 'btn btn-ghost', 'aria-expanded': String(Boolean(showRanking)), onclick: () => toggleRanking(group) },
+          showRanking ? 'Ocultar ranking' : 'Ver ranking',
+        ),
         button('Salir del grupo', {
           ariaLabel: `Salir del grupo ${group.name}`,
           onclick: () => {
@@ -158,7 +267,9 @@ export async function buildGroupsPanel() {
         (members.length === 0
           ? h('p', { class: 'muted' }, 'No hay miembros que mostrar.')
           : h('ul', { class: 'people' }, members.map((m) => memberRow(group, m)))),
+      showRanking && rankingBlock(),
       group.is_creator && group.code && codeBlock(group),
+      group.is_creator && adminRow(group),
     );
   }
 

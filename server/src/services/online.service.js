@@ -6,14 +6,14 @@ import { DEFAULT_AVATAR } from './profile.service.js';
 // Todo pasa por funciones de la base de datos (db/schema.sql, secciones «Amigos online» e
 // «Invitaciones por enlace, reportes y grupos o clases»): las tablas
 // no se pueden leer ni escribir directamente. Lo único que se ve de otra persona es su apodo, su
-// avatar y el nombre de su rango y, solo en el ranking mensual de amigos, cuántas tareas completó
-// ese mes. NUNCA devuelvas aquí el correo, display_name, ids de personas ni el contenido de tareas.
+// avatar y el nombre de su rango y, solo en el ranking mensual (de amigos o de un grupo), cuántas
+// tareas completó ese mes. NUNCA devuelvas aquí el correo, display_name, ids de personas ni el contenido de tareas.
 
 // Edad mínima que la persona declara y versión del aviso de privacidad. Deben ser las mismas que
 // client/js/privacyNotice.js (hay una prueba que lo comprueba) y, en la base, enable_online exige
 // al menos MIN_AGE años.
 export const MIN_AGE = 13;
-export const NOTICE_VERSION = 3;
+export const NOTICE_VERSION = 4;
 export const CONFIRM_WORD = 'BORRAR';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,6 +55,8 @@ const REASONS = {
   too_many_groups: [409, 'Ya estás en 5 grupos (el máximo). Sal de alguno para entrar a otro'],
   group_full: [409, 'Ese grupo ya está lleno (máximo 40 personas)'],
   already_member: [409, 'Ya estás en ese grupo'],
+  same_name: [400, 'Ese ya es el nombre del grupo'],
+  rename_too_soon: [409, 'Solo puedes cambiar el nombre del grupo una vez cada 24 horas'],
 };
 
 // overrides: mensajes propios para una llamada en concreto (por ejemplo, «bad_code» de un grupo)
@@ -200,7 +202,11 @@ export function sortRanking(rows) {
 // { month: 'AAAA-MM', joined, daily_cap, rows }. joined = false (y sin filas) si la persona no
 // aparece en el ranking (aviso viejo o salió): así tampoco ve a los demás.
 export async function getRanking(db) {
-  const result = await rpcAction(db, 'get_friends_ranking', {});
+  return formatRanking(await rpcAction(db, 'get_friends_ranking', {}));
+}
+
+// Convierte lo que devuelve get_friends_ranking o get_group_ranking en la respuesta de la API.
+export function formatRanking(result) {
   // Si no apareces, tampoco ves a nadie (la base ya lo garantiza; aquí se vuelve a asegurar).
   const rows = (result.joined === true ? (result.rows ?? []) : []).map((row) => withAvatar(Object.fromEntries(RANKING_FIELDS.map((key) => [key, row[key] ?? null]))));
   return {

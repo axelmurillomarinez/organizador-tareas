@@ -9,6 +9,10 @@ import {
   expelMember,
   blockMember,
   reportMember,
+  renameGroup,
+  deleteGroup,
+  takeGroupNotices,
+  getGroupRanking,
 } from '../services/groups.service.js';
 
 // Grupos o clases. Montado en /api/groups.
@@ -24,6 +28,26 @@ router.post('/', async (req, res) => {
 
 router.post('/join', async (req, res) => {
   res.json(await joinGroup(req.db, req.body ?? {}));
+});
+
+// Avisos pendientes («El grupo X fue borrado»). Es POST porque cada aviso se borra al entregarlo.
+router.post('/notices', async (req, res) => {
+  res.json(await takeGroupNotices(req.db));
+});
+
+// Cambiar el nombre (solo el creador, una vez cada 24 horas). body: { name }
+router.patch('/:id', async (req, res) => {
+  res.json(await renameGroup(req.db, req.params.id, req.body ?? {}));
+});
+
+// Borrar el grupo (solo el creador)
+router.delete('/:id', async (req, res) => {
+  res.json(await deleteGroup(req.db, req.params.id));
+});
+
+// Ranking del mes dentro del grupo
+router.get('/:id/ranking', async (req, res) => {
+  res.json(await getGroupRanking(req.db, req.params.id));
 });
 
 router.get('/:id/members', async (req, res) => {

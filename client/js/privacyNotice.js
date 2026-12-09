@@ -9,7 +9,7 @@
 import { h } from './ui.js';
 
 export const MIN_AGE = 13;
-export const NOTICE_VERSION = 3;
+export const NOTICE_VERSION = 4;
 
 // Lo que hay que escribir para borrar la cuenta (igual que CONFIRM_WORD en online.service.js).
 export const CONFIRM_WORD = 'BORRAR';
@@ -35,7 +35,8 @@ export function noticeSections() {
         'Tu perfil: apodo y avatar.',
         `Si activas el modo online: tu código de amigo, tus amistades, solicitudes y personas bloqueadas, y que declaraste tener ${MIN_AGE} años o más. No guardamos tu edad real ni tu fecha de nacimiento.`,
         'Si usas grupos, invitaciones y reportes: los grupos en los que estás o que creaste, tus enlaces de invitación y los reportes que envías.',
-        'Si estás en el ranking mensual de amigos: si quieres aparecer o no. El número de tareas del mes no se guarda aparte: se calcula en el momento con tus tareas completadas.',
+        'Si estás en el ranking mensual (de amigos y de tus grupos): si quieres aparecer o no. El número de tareas del mes no se guarda aparte: se calcula en el momento con tus tareas completadas.',
+        'Si el creador de un grupo en el que estás lo borra: un aviso con el nombre del grupo, que se borra en cuanto lo ves.',
       ],
     },
     {
@@ -54,18 +55,18 @@ export function noticeSections() {
       ],
     },
     {
-      title: 'Ranking mensual entre amigos',
+      title: 'Ranking mensual entre amigos y en tus grupos',
       paragraphs: [
-        'El ranking compara cuántas tareas completó cada quien en el mes, solo entre tú y tus amigos. No lo ven los miembros de tus grupos ni personas que no sean tus amigos.',
+        'El ranking compara cuántas tareas completó cada quien en el mes. Hay uno entre tú y tus amigos, y uno dentro de cada grupo en el que estás: en el ranking de un grupo te ven los demás miembros de ese grupo, aunque no sean tus amigos. Nadie más lo ve.',
         'Para evitar trampas cuentan hasta 10 tareas por día, y el mes y el día se cuentan con la hora de Ciudad de México. El número vuelve a cero el día 1 de cada mes. Si borras una tarea completada o la marcas como pendiente, tu número baja.',
-        'Aparecen las personas que tienen el modo online activo y aceptaron esta versión del aviso. Puedes salir del ranking cuando quieras en «Amigos → Ranking»: entonces tus amigos dejan de ver tu número y tú dejas de ver el suyo. Puedes volver cuando quieras.',
+        'Aparecen las personas que tienen el modo online activo y aceptaron esta versión del aviso. Puedes salir del ranking cuando quieras en «Amigos → Ranking»: entonces sales a la vez del ranking de amigos y del de todos tus grupos, nadie ve tu número y tú dejas de ver el de los demás. Puedes volver cuando quieras.',
       ],
     },
     {
       title: 'Qué ven los miembros de tus grupos',
       paragraphs: [
-        'Lo mismo que tus amigos, menos el ranking mensual: tu apodo, tu avatar y el nombre de tu rango. Estar en el mismo grupo no los convierte en tus amigos. Las personas que bloqueas no te ven en el grupo y tú no las ves a ellas.',
-        'El creador de un grupo ve a todos sus miembros y puede expulsar a quien quiera; una persona expulsada no puede volver con el código. El código del grupo solo lo ve su creador.',
+        'Lo mismo que tus amigos: tu apodo, tu avatar, el nombre de tu rango y, si estás en el ranking, cuántas tareas completaste en el mes (solo el número, nunca cuáles). Estar en el mismo grupo no los convierte en tus amigos. Las personas que bloqueas no te ven en el grupo ni en su ranking, y tú no las ves a ellas.',
+        'El creador de un grupo ve a todos sus miembros y puede expulsar a quien quiera; una persona expulsada no puede volver con el código. El código del grupo solo lo ve su creador. El creador también puede cambiarle el nombre al grupo (una vez cada 24 horas) o borrarlo; si lo borra, los demás miembros ven un aviso la próxima vez que abran la app.',
       ],
     },
     {
@@ -92,8 +93,8 @@ export function noticeSections() {
       items: [
         'Apaga el modo online: dejas de verte para tus amigos y ellos dejan de verte. No se borra nada.',
         'Cambia tu código de amigo, quita amigos o bloquea a quien no quieras.',
-        'Sal del ranking mensual o vuelve a él cuando quieras, en «Amigos → Ranking».',
-        'Cancela tu enlace de invitación o sal de un grupo cuando quieras. Si eres el creador y sales, el grupo pasa a la persona que lleva más tiempo en él, o se borra si no queda nadie.',
+        'Sal del ranking mensual (de amigos y de grupos) o vuelve a él cuando quieras, en «Amigos → Ranking».',
+        'Cancela tu enlace de invitación o sal de un grupo cuando quieras. Si eres el creador y sales, el grupo pasa a la persona que lleva más tiempo en él, o se borra si no queda nadie. Si eres el creador también puedes borrarlo.',
         'En «Perfil → Privacidad y datos» puedes borrar tu cuenta y todos tus datos. No se puede deshacer.',
       ],
     },

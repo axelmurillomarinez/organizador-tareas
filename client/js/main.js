@@ -11,6 +11,7 @@ import { buildJoin, buildJoinLocal } from './views/joinView.js';
 import { TOKEN_PATTERN, savePendingInvite, clearPendingInvite, takePendingInvite } from './invite.js';
 import { resumeFocus, clearFocus } from './focus.js';
 import { LOCAL_MODE, LOCAL_USER_ID, enterLocalMode } from './local/mode.js';
+import { showGroupNotices } from './groupNotices.js';
 
 const app = document.getElementById('app');
 
@@ -130,6 +131,7 @@ async function boot() {
     const session = await getSession();
     loggedIn = Boolean(session);
     if (session) resumeFocus(session.user.id);
+    if (session) showGroupNotices();
   } catch (error) {
     showError(error);
     return;
@@ -142,6 +144,7 @@ async function boot() {
     // El modo enfoque es de cada cuenta: se apaga al salir y se retoma al entrar
     if (now) resumeFocus(session.user.id);
     else clearFocus();
+    if (now) setTimeout(showGroupNotices, 0);
     if (!now) history.replaceState(null, '', location.pathname); // al salir, vuelve al inicio
     setTimeout(route, 0); // fuera del callback de Supabase, para no bloquear su sesión
   });

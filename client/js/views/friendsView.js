@@ -90,7 +90,7 @@ export async function buildFriends(tab = 'friends') {
   async function acceptNotice() {
     const accepted = await askEnableOnline({
       title: 'El aviso de privacidad cambió',
-      intro: 'Ahora incluye el ranking mensual entre amigos, además de grupos, invitaciones por enlace y reportes. Léelo para usar esas funciones.',
+      intro: 'Ahora incluye el ranking mensual dentro de tus grupos (los miembros verán cuántas tareas completas en el mes), además del ranking de amigos, grupos, invitaciones por enlace y reportes. Léelo para usar esas funciones.',
       confirmLabel: 'Aceptar',
     });
     if (!accepted) return false;
@@ -491,13 +491,13 @@ export async function buildFriends(tab = 'friends') {
       content.replaceChildren(renderOff());
     } else if (tab === 'groups') {
       content.replaceChildren(
-        panel ? panel.el : noticeGate('Grupos o clases', 'El aviso de privacidad cambió. Léelo y acéptalo para usar los grupos.'),
+        panel ? panel.el : noticeGate('Grupos o clases', 'El aviso de privacidad cambió: ahora explica el ranking de cada grupo. Léelo y acéptalo para usar los grupos.'),
       );
     } else if (tab === 'ranking') {
       content.replaceChildren(
         rankPanel
           ? rankPanel.el
-          : noticeGate('Ranking mensual', 'El aviso de privacidad cambió: ahora explica el ranking mensual entre amigos. Léelo y acéptalo para verlo.'),
+          : noticeGate('Ranking mensual', 'El aviso de privacidad cambió: ahora explica el ranking mensual en tus grupos. Léelo y acéptalo para ver el ranking.'),
       );
     } else {
       content.replaceChildren(...[renderFriends(), renderRequests(), renderCode(), renderAdd(), renderPrivacy()].filter(Boolean));

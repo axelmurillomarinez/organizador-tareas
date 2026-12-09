@@ -19,6 +19,19 @@ export function monthLabel(month) {
 
 export const tasksText = (count) => `${count} ${count === 1 ? 'tarea' : 'tareas'}`;
 
+// Una fila del ranking: puesto, avatar, apodo (el tuyo con «(tú)»), rango y cuántas tareas. También
+// la usa el ranking de cada grupo (groupsView.js).
+export function rankingRow(entry) {
+  const name = entry.is_me ? (entry.nickname ? `${entry.nickname} (tú)` : 'Tú') : entry.nickname;
+  return h(
+    'li',
+    { class: `person-item ranking-item${entry.is_me ? ' person-me' : ''}` },
+    h('span', { class: 'rank-pos', 'aria-label': `Puesto ${entry.position}` }, String(entry.position)),
+    person({ nickname: name, avatar: entry.avatar }, h('span', { class: 'chip chip-accent' }, entry.rank_name ?? 'Sin rango')),
+    h('span', { class: 'rank-count', 'aria-label': tasksText(entry.tasks) }, h('strong', {}, String(entry.tasks)), h('span', { class: 'muted small' }, entry.tasks === 1 ? 'tarea' : 'tareas')),
+  );
+}
+
 // Devuelve { el }. state es el estado del modo online ({ show_in_rankings, ... }); onState se llama
 // con el estado nuevo cuando la persona sale del ranking o vuelve.
 export async function buildRankingPanel({ onState } = {}) {
@@ -48,17 +61,6 @@ export async function buildRankingPanel({ onState } = {}) {
     render();
   }
 
-  function row(entry) {
-    const name = entry.is_me ? (entry.nickname ? `${entry.nickname} (tú)` : 'Tú') : entry.nickname;
-    return h(
-      'li',
-      { class: `person-item ranking-item${entry.is_me ? ' person-me' : ''}` },
-      h('span', { class: 'rank-pos', 'aria-label': `Puesto ${entry.position}` }, String(entry.position)),
-      person({ nickname: name, avatar: entry.avatar }, h('span', { class: 'chip chip-accent' }, entry.rank_name ?? 'Sin rango')),
-      h('span', { class: 'rank-count', 'aria-label': tasksText(entry.tasks) }, h('strong', {}, String(entry.tasks)), h('span', { class: 'muted small' }, entry.tasks === 1 ? 'tarea' : 'tareas')),
-    );
-  }
-
   function renderList() {
     const alone = ranking.rows.length <= 1;
     return h(
@@ -70,7 +72,7 @@ export async function buildRankingPanel({ onState } = {}) {
         { class: 'muted small' },
         `Tareas completadas en el mes. Cuentan hasta ${ranking.daily_cap} por día y se reinicia el día 1 (hora de Ciudad de México).`,
       ),
-      h('ul', { class: 'people' }, ranking.rows.map(row)),
+      h('ul', { class: 'people' }, ranking.rows.map(rankingRow)),
       alone &&
         h(
           'p',
@@ -86,14 +88,14 @@ export async function buildRankingPanel({ onState } = {}) {
         'section',
         { class: 'card stack' },
         h('h2', {}, 'Tu lugar en el ranking'),
-        h('p', { class: 'muted small' }, 'Tus amigos que están en el ranking ven tu apodo, avatar, rango y cuántas tareas completaste este mes. Si sales, ya no ven tu número y tú dejas de ver el suyo.'),
+        h('p', { class: 'muted small' }, 'Tus amigos y los miembros de tus grupos que están en el ranking ven tu apodo, avatar, rango y cuántas tareas completaste este mes. Si sales, sales también del ranking de tus grupos: ya nadie ve tu número y tú dejas de ver el de los demás.'),
         h(
           'button',
           {
             type: 'button',
             class: 'btn btn-ghost',
             onclick: () => {
-              if (confirm('¿Salir del ranking? Tus amigos dejarán de ver cuántas tareas completas y tú dejarás de ver las suyas. Puedes volver cuando quieras.')) {
+              if (confirm('¿Salir del ranking? Sales del ranking de amigos y del de todos tus grupos: nadie verá cuántas tareas completas y tú dejarás de ver las de los demás. Puedes volver cuando quieras.')) {
                 change(false, 'Saliste del ranking');
               }
             },
@@ -106,7 +108,7 @@ export async function buildRankingPanel({ onState } = {}) {
       'section',
       { class: 'card stack' },
       h('h2', {}, 'Ranking de amigos'),
-      h('p', {}, 'Saliste del ranking: tus amigos no ven cuántas tareas completas y tú no ves las suyas.'),
+      h('p', {}, 'Saliste del ranking: ni tus amigos ni tus grupos ven cuántas tareas completas, y tú no ves las suyas.'),
       h('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: () => change(true, 'Volviste al ranking') }, 'Volver al ranking'),
     );
   }
