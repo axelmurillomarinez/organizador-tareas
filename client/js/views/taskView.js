@@ -63,7 +63,7 @@ export async function buildTask(id) {
   });
   const description = h(
     'textarea',
-    { rows: 3, placeholder: 'Detalles de la tarea (opcional)', oninput: () => scheduleSave() },
+    { rows: 3, maxlength: 2000, placeholder: 'Detalles de la tarea (opcional)', oninput: () => scheduleSave() },
     task.description ?? '',
   );
   // Fecha límite y horario (Desde / Hasta) se muestran en la zona horaria del dispositivo
@@ -209,7 +209,8 @@ export async function buildTask(id) {
       try {
         saved = await patchWithRetries(changes);
       } catch (error) {
-        setSaveStatus('error', error.message);
+        // Un tope de la cuenta (422) no se arregla reintentando: el motivo se muestra a la vista, no en el tooltip
+        setSaveStatus(error.status === 422 ? 'invalid' : 'error', error.message);
         if (left) toast('No se pudieron guardar los últimos cambios de la tarea', 'error');
         return false;
       }

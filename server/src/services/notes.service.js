@@ -7,6 +7,9 @@ const SHAPES = {
   feynman: ['explanation', 'gaps', 'simplified'],
 };
 const CODES = Object.keys(SHAPES);
+// Tamaño máximo de una nota (JSON en bytes). La base de datos acepta hasta 5120: jsonb agrega
+// unos espacios al guardar, así que lo que pasa aquí siempre cabe allá.
+const NOTE_MAX_BYTES = 5000;
 
 function parseContent(code, content) {
   if (!content || typeof content !== 'object' || Array.isArray(content)) {
@@ -19,6 +22,9 @@ function parseContent(code, content) {
       throw new HttpError(400, `content.${key} debe ser texto`);
     }
     out[key] = value;
+  }
+  if (Buffer.byteLength(JSON.stringify(out)) > NOTE_MAX_BYTES) {
+    throw new HttpError(400, 'Las notas son demasiado largas (máximo 5 KB de texto en total).');
   }
   return out;
 }

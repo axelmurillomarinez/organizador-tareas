@@ -16,6 +16,8 @@ const MAPPED = {
 };
 
 export function fromSupabase(error) {
+  // Tope por cuenta (ver «Topes por cuenta» en db/schema.sql): el mensaje ya viene en español de la base.
+  if (error.code === '54000') return new HttpError(422, error.message);
   const [status, message] = MAPPED[error.code] ?? [500, error.message];
   return new HttpError(status, message);
 }

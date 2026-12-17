@@ -77,6 +77,9 @@ export function parseTaskInput(body, { partial }) {
     if (body.description !== null && typeof body.description !== 'string') {
       throw new HttpError(400, 'description debe ser texto');
     }
+    if (body.description !== null && body.description.length > 2000) {
+      throw new HttpError(400, 'La descripción es demasiado larga (máximo 2000 caracteres).');
+    }
     out.description = body.description;
   }
   if ('due_date' in body) {
@@ -262,6 +265,10 @@ export function parseNoteContent(code, content) {
       throw new HttpError(400, `content.${key} debe ser texto`);
     }
     out[key] = value;
+  }
+  // Mismo tope que el servidor (JSON en bytes)
+  if (new TextEncoder().encode(JSON.stringify(out)).length > 5000) {
+    throw new HttpError(400, 'Las notas son demasiado largas (máximo 5 KB de texto en total).');
   }
   return out;
 }

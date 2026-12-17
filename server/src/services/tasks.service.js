@@ -3,6 +3,7 @@ import { HttpError, unwrap } from '../utils/errors.js';
 const FIELDS =
   'id, title, description, due_date, start_at, end_at, status, technique_id, difficulty, completed_at, verified_at, created_at';
 const STATUSES = ['pending', 'in_progress', 'completed'];
+const DESCRIPTION_MAX = 2000; // el mismo tope que la base de datos (topes por cuenta)
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 // Fecha y hora con zona horaria explícita (Z o ±hh:mm), p. ej. 2026-12-01T18:00:00-06:00
 const DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -52,6 +53,9 @@ function parseInput(body, { partial }) {
   if ('description' in body) {
     if (body.description !== null && typeof body.description !== 'string') {
       throw new HttpError(400, 'description debe ser texto');
+    }
+    if (body.description !== null && body.description.length > DESCRIPTION_MAX) {
+      throw new HttpError(400, `La descripción es demasiado larga (máximo ${DESCRIPTION_MAX} caracteres).`);
     }
     out.description = body.description;
   }
