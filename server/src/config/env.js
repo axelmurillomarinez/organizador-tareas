@@ -34,10 +34,24 @@ function assertNotSecretKey(key) {
 const supabaseAnonKey = required('SUPABASE_ANON_KEY');
 assertNotSecretKey(supabaseAnonKey);
 
+// Clave pública del widget de Cloudflare Turnstile (opcional, fase 9C). Sin ella la pantalla de acceso no muestra
+// ningún CAPTCHA. Se entrega al navegador (GET /api/config): la clave SECRETA va solo en el panel de Supabase.
+function turnstileSiteKeyFromEnv() {
+  const key = process.env.TURNSTILE_SITE_KEY?.trim();
+  if (!key) return null;
+  if (!/^[0-9A-Za-z_-]{8,64}$/.test(key)) {
+    throw new Error('TURNSTILE_SITE_KEY no parece una clave de sitio de Turnstile (solo letras, números, _ y -). Revisa server/.env');
+  }
+  // shortcut: Cloudflare no documenta el largo de las claves; las secretas miden ~35 y las de sitio ~24, así que solo se avisa
+  if (key.length > 30) console.warn('[config] TURNSTILE_SITE_KEY es muy larga: ¿pusiste la clave SECRETA? La de sitio es la pública; la secreta va solo en Supabase.');
+  return key;
+}
+
 export const env = {
   port: Number(process.env.PORT) || 3000,
   supabaseUrl: required('SUPABASE_URL'),
   supabaseAnonKey,
+  turnstileSiteKey: turnstileSiteKeyFromEnv(),
   corsOrigins: (process.env.CORS_ORIGIN ?? 'http://localhost:5500,http://127.0.0.1:5500')
     .split(',')
     .map((origin) => origin.trim())

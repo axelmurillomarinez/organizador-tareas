@@ -17,6 +17,93 @@ function loadSupabase() {
   });
 }
 
+// Cloudflare Turnstile (fase 9C): CAPTCHA del registro y del inicio de sesión. Su script no se puede alojar aquí (lo
+// pide Cloudflare cada vez) y solo se carga si el servidor entrega una clave de sitio (GET /api/config).
+// Si Supabase tiene el CAPTCHA encendido, exige el token en signUp y en signInWithPassword.
+const TURNSTILE_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+export const MIN_PASSWORD = 8; // debe coincidir con «Minimum password length» de Supabase (Authentication → Sign In / Providers → Email)
+let turnstileSiteKey = null;
+let turnstileLoading = null;
+
+function loadTurnstile() {
+  if (window.turnstile?.render) return Promise.resolve(window.turnstile);
+  turnstileLoading ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = TURNSTILE_SCRIPT;
+    script.async = true;
+    script.onload = () => (window.turnstile?.render ? resolve(window.turnstile) : reject(new Error('sin turnstile')));
+    script.onerror = () => reject(new Error('no se pudo cargar'));
+    document.head.append(script);
+  }).catch((error) => {
+    turnstileLoading = null; // el siguiente intento vuelve a pedir el script
+    document.querySelector(`script[src="${TURNSTILE_SCRIPT}"]`)?.remove();
+    throw error;
+  });
+  return turnstileLoading;
+}
+
+export const captchaEnabled = () => Boolean(turnstileSiteKey);
+
+// Dibuja el widget dentro de `container` (ya puesto en la página). Devuelve:
+//   token    → el token vigente o null (cada token vale una sola vez y caduca a los 5 minutos)
+//   waiting  → true mientras el widget carga o comprueba (aún no hay token ni error)
+//   reset()  → pide un token nuevo (después de cada intento) · remove() → quita el widget
+export function mountCaptcha(container) {
+  const state = { token: null, failed: false, removed: false, widgetId: null };
+  loadTurnstile()
+    .then((turnstile) => {
+      if (state.removed) return;
+      state.widgetId = turnstile.render(container, {
+        sitekey: turnstileSiteKey,
+        language: 'es',
+        size: 'flexible',
+        callback: (token) => {
+          state.token = token;
+          state.failed = false;
+        },
+        'expired-callback': () => (state.token = null),
+        'timeout-callback': () => (state.token = null),
+        'error-callback': (code) => {
+          state.token = null;
+          state.failed = true;
+          console.warn('[captcha] Turnstile respondió con el error', code);
+          return true; // ya lo manejamos: Turnstile no lanza una excepción
+        },
+      });
+    })
+    .catch((error) => {
+      state.failed = true;
+      console.warn(`[captcha] No se pudo cargar Turnstile (${error.message}). ¿Un bloqueador de anuncios, o sin conexión a Cloudflare?`);
+    });
+  const withWidget = (action) => {
+    if (state.widgetId != null && window.turnstile) {
+      try {
+        window.turnstile[action](state.widgetId);
+      } catch {
+        // el widget ya no existe: no hay nada que reiniciar o quitar
+      }
+    }
+  };
+  return {
+    get token() {
+      return state.token;
+    },
+    get waiting() {
+      return !state.token && !state.failed;
+    },
+    reset() {
+      state.token = null;
+      withWidget('reset');
+    },
+    remove() {
+      state.removed = true;
+      state.token = null;
+      withWidget('remove');
+      state.widgetId = null;
+    },
+  };
+}
+
 let client;
 
 // La URL y la clave publishable las entrega el servidor (GET /api/config).
@@ -30,7 +117,8 @@ export async function initAuth() {
   if (!response.ok) {
     throw new FriendlyError('No se pudo cargar la configuración del servidor. Inténtalo de nuevo en unos segundos.');
   }
-  const { supabaseUrl, supabaseAnonKey } = await response.json();
+  const { supabaseUrl, supabaseAnonKey, turnstileSiteKey: siteKey } = await response.json();
+  turnstileSiteKey = typeof siteKey === 'string' && siteKey ? siteKey : null;
   let supabase;
   try {
     supabase = await loadSupabase();
@@ -51,14 +139,15 @@ export async function getAccessToken() {
   return session?.access_token ?? null;
 }
 
-export async function signIn(email, password) {
-  const { error } = await client.auth.signInWithPassword({ email, password });
+// captchaToken: el de Turnstile (opcional; sin él, Supabase lo rechaza solo si tiene el CAPTCHA encendido)
+export async function signIn(email, password, captchaToken) {
+  const { error } = await client.auth.signInWithPassword({ email, password, options: { captchaToken } });
   if (error) throw error;
 }
 
 // Devuelve { user, session }. Si Supabase exige confirmar el correo, session llega en null.
-export async function signUp(email, password) {
-  const { data, error } = await client.auth.signUp({ email, password });
+export async function signUp(email, password, captchaToken) {
+  const { data, error } = await client.auth.signUp({ email, password, options: { captchaToken } });
   if (error) throw error;
   return data;
 }
@@ -78,7 +167,9 @@ const AUTH_MESSAGES = {
   user_already_exists: 'Ese correo ya está registrado. Inicia sesión.',
   email_exists: 'Ese correo ya está registrado. Inicia sesión.',
   email_address_invalid: 'El correo no es válido. Revísalo e inténtalo de nuevo.',
-  weak_password: 'La contraseña es muy débil. Usa al menos 6 caracteres.',
+  weak_password: `La contraseña es muy débil. Usa al menos ${MIN_PASSWORD} caracteres.`,
+  captcha_failed:
+    'No pudimos comprobar que eres una persona. Si usas un bloqueador de anuncios, desactívalo para este sitio, recarga la página e inténtalo de nuevo.',
   over_email_send_rate_limit: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.',
   over_request_rate_limit: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.',
   signup_disabled: 'El registro de cuentas está deshabilitado.',

@@ -20,10 +20,10 @@ router.get('/health', (req, res) => {
   res.json({ ok: true });
 });
 
-// Pública: el navegador necesita la URL y la clave publishable de Supabase para el login.
-// (Es seguro exponerlas; env.js impide arrancar con una clave secreta.)
+// Pública: el navegador necesita la URL y la clave publishable de Supabase para el login, y la clave de sitio
+// de Turnstile (o null: sin CAPTCHA). Es seguro exponerlas; env.js impide arrancar con una clave secreta de Supabase.
 router.get('/config', (req, res) => {
-  res.json({ supabaseUrl: env.supabaseUrl, supabaseAnonKey: env.supabaseAnonKey });
+  res.json({ supabaseUrl: env.supabaseUrl, supabaseAnonKey: env.supabaseAnonKey, turnstileSiteKey: env.turnstileSiteKey });
 });
 
 // Todo lo demás exige sesión, y cada persona tiene un tope de peticiones por minuto

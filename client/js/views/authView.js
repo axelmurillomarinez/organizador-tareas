@@ -1,5 +1,5 @@
 import { h, toast } from '../ui.js';
-import { signIn, signUp, authErrorMessage } from '../auth.js';
+import { signIn, signUp, authErrorMessage, captchaEnabled, mountCaptcha, MIN_PASSWORD } from '../auth.js';
 
 // Pantalla de inicio de sesión / registro (correo y contraseña).
 // onUseLocal: entra sin cuenta (los datos se quedan en este dispositivo). Si falla, lanza un error con mensaje.
@@ -7,9 +7,12 @@ import { signIn, signUp, authErrorMessage } from '../auth.js';
 export function buildAuth({ onUseLocal, notice = null } = {}) {
   const el = h('div', { class: 'auth' });
   let mode = 'login'; // 'login' | 'register'
+  let captcha = null; // widget de Turnstile (solo si el servidor entrega la clave de sitio)
 
   function draw() {
     const isLogin = mode === 'login';
+    captcha?.remove();
+    captcha = null;
 
     const email = h('input', {
       type: 'email',
@@ -21,9 +24,10 @@ export function buildAuth({ onUseLocal, notice = null } = {}) {
       id: 'auth-password',
       type: 'password',
       required: true,
-      minlength: 6,
+      // El mínimo solo vale al crear la cuenta: quien se registró antes con 6 o 7 caracteres debe poder entrar
+      minlength: isLogin ? null : MIN_PASSWORD,
       autocomplete: isLogin ? 'current-password' : 'new-password',
-      placeholder: 'Mínimo 6 caracteres',
+      placeholder: isLogin ? 'Tu contraseña' : `Mínimo ${MIN_PASSWORD} caracteres`,
     });
     // Botón para ver u ocultar lo que se escribe en la contraseña
     let shown = false;
@@ -46,16 +50,29 @@ export function buildAuth({ onUseLocal, notice = null } = {}) {
     );
     const submit = h('button', { type: 'submit', class: 'btn btn-primary' }, isLogin ? 'Iniciar sesión' : 'Crear cuenta');
 
+    // Contenedor del widget: con el mismo alto que el widget para que la pantalla no salte al cargarlo
+    const captchaBox = captchaEnabled() ? h('div', { class: 'captcha' }) : null;
+
     async function onSubmit(event) {
       event.preventDefault();
+      const used = captcha;
+      // Widget cargado y comprobando: se espera a que termine. Si no cargó (bloqueador, sin conexión) se deja
+      // intentar: si Supabase exige el CAPTCHA, el error sale explicado (captcha_failed).
+      if (used?.waiting) {
+        toast('Espera un momento: se está comprobando que eres una persona. Si aparece una casilla, márcala.', 'info');
+        return;
+      }
       submit.disabled = true;
+      let leaving = false; // sesión iniciada: main.js reemplaza esta pantalla
       try {
         if (isLogin) {
-          await signIn(email.value.trim(), password.value);
-          // main.js detecta la nueva sesión y abre la pantalla principal
+          await signIn(email.value.trim(), password.value, used?.token ?? undefined);
+          leaving = true; // main.js detecta la nueva sesión y abre la pantalla principal
         } else {
-          const { session } = await signUp(email.value.trim(), password.value);
-          if (!session) {
+          const { session } = await signUp(email.value.trim(), password.value, used?.token ?? undefined);
+          if (session) {
+            leaving = true;
+          } else {
             toast('Cuenta creada. Revisa tu correo para confirmarla y luego inicia sesión.', 'success');
             mode = 'login';
             draw();
@@ -65,6 +82,9 @@ export function buildAuth({ onUseLocal, notice = null } = {}) {
         toast(authErrorMessage(error), 'error');
       } finally {
         submit.disabled = false;
+        // Cada token vale una sola vez: tras cada intento se pide uno nuevo (o se quita el widget si ya entró)
+        if (leaving) used?.remove();
+        else if (captcha === used) used?.reset();
       }
     }
 
@@ -88,6 +108,9 @@ export function buildAuth({ onUseLocal, notice = null } = {}) {
           h('label', { for: 'auth-password' }, 'Contraseña'),
           h('div', { class: 'password-field' }, password, toggle),
         ),
+        captchaBox,
+        captchaBox &&
+          h('p', { class: 'muted small' }, 'Protegido con Cloudflare Turnstile: Cloudflare recibe tu dirección IP y datos de tu navegador para comprobar que eres una persona.'),
         submit,
       ),
       h(
@@ -115,6 +138,7 @@ export function buildAuth({ onUseLocal, notice = null } = {}) {
           h('button', { type: 'button', class: 'btn btn-ghost', onclick: useLocal }, 'Usar sin cuenta'),
         ),
     );
+    if (captchaBox) captcha = mountCaptcha(captchaBox); // el contenedor ya está en la página
   }
 
   async function useLocal(event) {

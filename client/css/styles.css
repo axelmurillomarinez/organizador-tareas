@@ -307,6 +307,11 @@ textarea {
   color: var(--accent-strong);
 }
 
+/* ---------- CAPTCHA de Cloudflare Turnstile (pantalla de acceso) ---------- */
+.captcha {
+  min-height: 65px; /* alto del widget: la pantalla no salta cuando carga */
+}
+
 /* ---------- Mostrar u ocultar la contraseña ---------- */
 .password-field {
   position: relative;
