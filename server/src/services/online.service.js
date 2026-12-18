@@ -50,11 +50,15 @@ const REASONS = {
   reports_limit: [409, 'Ya enviaste muchos reportes hoy (máximo 10 cada 24 horas). Inténtalo más tarde'],
   // Grupos
   bad_name: [400, 'El nombre del grupo debe tener entre 1 y 40 caracteres'],
+  name_chars: [400, 'El nombre del grupo solo puede llevar letras, números, espacios y . _ - (sin emojis ni otros signos, ni direcciones web)'],
   name_not_allowed: [400, 'Ese nombre no está permitido. Elige otro'],
   too_many_created: [409, 'Ya creaste 3 grupos (el máximo). Sal de alguno para crear otro'],
   too_many_groups: [409, 'Ya estás en 5 grupos (el máximo). Sal de alguno para entrar a otro'],
   group_full: [409, 'Ese grupo ya está lleno (máximo 40 personas)'],
   already_member: [409, 'Ya estás en ese grupo'],
+  // Borrar la cuenta (403 y no 401: un 401 cerraría la sesión; ni 429, que el cliente traduce a «espera unos segundos»)
+  wrong_password: [403, 'La contraseña no es correcta'],
+  too_many_password_attempts: [403, 'Escribiste mal la contraseña demasiadas veces. Espera 15 minutos e inténtalo de nuevo'],
 };
 
 // overrides: mensajes propios para una llamada en concreto (por ejemplo, «bad_code» de un grupo)
@@ -288,11 +292,16 @@ export async function reportFriend(db, friendshipId, body = {}) {
 // ---------- Cuenta ----------
 
 // Borra la cuenta y todos los datos de quien llama. No se puede deshacer.
-// body: { confirm: 'BORRAR' }
+// body: { confirm: 'BORRAR', password }. La contraseña se comprueba dentro de la base de datos
+// (delete_my_account), que es lo único que no se puede saltar llamando directo a Supabase.
+// Nunca la registres ni la devuelvas en un mensaje.
 export async function deleteAccount(db, body = {}) {
   if (body.confirm !== CONFIRM_WORD) {
     throw new HttpError(400, `Para borrar tu cuenta escribe ${CONFIRM_WORD}`);
   }
-  await rpcAction(db, 'delete_my_account', {});
+  if (typeof body.password !== 'string' || body.password === '') {
+    throw new HttpError(400, 'Escribe tu contraseña para borrar la cuenta');
+  }
+  await rpcAction(db, 'delete_my_account', { p_password: body.password });
   return { ok: true };
 }

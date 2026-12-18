@@ -942,23 +942,79 @@ $$;
 -- lugar en los grupos. Los grupos que creó pasan al miembro que lleva más tiempo en ellos (o se
 -- borran si no queda nadie). No se puede deshacer.
 -- Solo borra a la persona de la sesión (auth.uid()); no recibe ningún identificador.
-create or replace function public.delete_my_account()
+--
+-- Fase 9D: exige la contraseña de la cuenta. Se comprueba AQUÍ, dentro de la base de datos, y no solo
+-- en el servidor, porque el navegador también puede llamar a esta función directo a Supabase con su
+-- sesión (la clave publicable es pública). Se compara con el hash que guarda Supabase Auth
+-- (auth.users.encrypted_password, bcrypt) usando pgcrypto. Tras 5 contraseñas incorrectas en 15
+-- minutos responde 'too_many_password_attempts' y ni siquiera mira la contraseña, para que esta función no
+-- sirva para adivinarla. Un bloqueo por cuenta evita que peticiones simultáneas se pasen del tope.
+-- La versión anterior, sin contraseña, se quita: si se quedara, seguiría siendo un atajo.
+
+-- Supabase ya trae pgcrypto en el esquema «extensions»; esto no hace nada si ya está.
+create extension if not exists pgcrypto with schema extensions;
+
+drop function if exists public.delete_my_account();
+
+-- Contraseñas incorrectas al borrar la cuenta (solo las de los últimos 15 minutos; se limpian solas).
+-- Nadie la lee ni la escribe desde fuera: solo delete_my_account.
+create table if not exists public.account_delete_attempts (
+  id           bigint generated always as identity primary key,
+  user_id      uuid not null references public.profiles (id) on delete cascade,
+  attempted_at timestamptz not null default now()
+);
+
+create index if not exists account_delete_attempts_user_idx on public.account_delete_attempts (user_id, attempted_at);
+
+alter table public.account_delete_attempts enable row level security;
+revoke all on table public.account_delete_attempts from public, anon, authenticated;
+
+create or replace function public.delete_my_account(p_password text)
 returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_uid uuid := auth.uid();
+  c_max_fails constant integer := 5;
+  c_window    constant interval := interval '15 minutes';
+  v_uid  uuid := auth.uid();
+  v_hash text;
 begin
   if v_uid is null then
     raise exception 'not_authenticated' using errcode = '28000';
   end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('borrar-cuenta:' || v_uid::text, 0));
+  delete from public.account_delete_attempts where user_id = v_uid and attempted_at <= now() - c_window;
+  if (select count(*) from public.account_delete_attempts where user_id = v_uid) >= c_max_fails then
+    return jsonb_build_object('ok', false, 'reason', 'too_many_password_attempts');
+  end if;
+
+  select u.encrypted_password into v_hash from auth.users u where u.id = v_uid;
+  if not found then
+    -- la cuenta ya se borró (por ejemplo, un doble clic: la segunda petición esperaba el bloqueo)
+    raise exception 'not_authenticated' using errcode = '28000';
+  end if;
+  -- Supabase Auth guarda bcrypt con prefijo $2a$; pgcrypto solo entiende $2a$, y $2b$/$2y$ son el mismo
+  -- algoritmo para contraseñas de hasta 72 bytes, así que se leen como $2a$ (p. ej. cuentas importadas).
+  v_hash := regexp_replace(coalesce(v_hash, ''), '^\$2[by]\$', '$2a$');
+  -- bcrypt solo usa los primeros 72 bytes y Supabase no deja crear contraseñas más largas
+  if p_password is null or p_password = '' or octet_length(p_password) > 72
+     or v_hash = ''
+     or extensions.crypt(p_password, v_hash) is distinct from v_hash then
+    insert into public.account_delete_attempts (user_id) values (v_uid);
+    return jsonb_build_object('ok', false, 'reason', 'wrong_password');
+  end if;
+
   perform public.pass_group_on(g.id, v_uid) from public.study_groups g where g.creator_id = v_uid;
   delete from auth.users where id = v_uid;
   return jsonb_build_object('ok', true);
 end;
 $$;
+
+revoke all on function public.delete_my_account(text) from public, anon, authenticated;
+grant execute on function public.delete_my_account(text) to authenticated;
 
 -- Permisos de las funciones. En Supabase las funciones nuevas quedan ejecutables por anon y por
 -- cualquiera (PUBLIC) de forma predeterminada: aquí se quita todo y se da solo a authenticated.
@@ -975,7 +1031,6 @@ revoke all on function public.list_friends() from public, anon, authenticated;
 revoke all on function public.block_user(uuid) from public, anon, authenticated;
 revoke all on function public.list_blocks() from public, anon, authenticated;
 revoke all on function public.unblock_user(uuid) from public, anon, authenticated;
-revoke all on function public.delete_my_account() from public, anon, authenticated;
 
 grant execute on function public.online_state() to authenticated;
 grant execute on function public.enable_online(integer, integer) to authenticated;
@@ -989,7 +1044,6 @@ grant execute on function public.list_friends() to authenticated;
 grant execute on function public.block_user(uuid) to authenticated;
 grant execute on function public.list_blocks() to authenticated;
 grant execute on function public.unblock_user(uuid) to authenticated;
-grant execute on function public.delete_my_account() to authenticated;
 
 -- ---------------------------------------------------------------------
 -- Filtro básico de apodos ofensivos
@@ -1436,6 +1490,7 @@ $$;
 -- ----- Grupos o clases -----
 
 -- Crea un grupo. Máximo 3 grupos creados y 5 grupos en total por persona.
+-- Fase 9D: el nombre solo puede llevar los caracteres de group_name_is_valid (como los apodos).
 create or replace function public.create_group(p_name text)
 returns jsonb
 language plpgsql
@@ -1459,6 +1514,9 @@ begin
   end if;
   if char_length(v_name) < 1 or char_length(v_name) > 40 then
     return jsonb_build_object('ok', false, 'reason', 'bad_name');
+  end if;
+  if not public.group_name_is_valid(v_name) then
+    return jsonb_build_object('ok', false, 'reason', 'name_chars');
   end if;
   if not public.nickname_is_clean(v_name) then
     return jsonb_build_object('ok', false, 'reason', 'name_not_allowed');
@@ -2166,3 +2224,57 @@ revoke all on function public.enforce_task_limits() from public, anon, authentic
 revoke all on function public.enforce_card_limits() from public, anon, authenticated;
 revoke all on function public.enforce_note_limits() from public, anon, authenticated;
 revoke all on function public.enforce_session_limits() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- Nombres de grupo: caracteres permitidos (fase 9D)
+-- ---------------------------------------------------------------------
+-- Antes cualquier carácter valía (emojis, caracteres invisibles, textos con direcciones web). Ahora
+-- el nombre sigue la misma regla que el apodo: letras con acentos, números, espacio y . _ - ; sin
+-- dobles espacios, con al menos una letra o número y sin un punto seguido de dos letras (para que
+-- no pase una dirección web). La longitud (1 a 40) y el filtro de palabras ofensivas siguen igual.
+-- Si cambias la regla, cámbiala también en server/src/services/groups.service.js (mensaje) y en
+-- client/js/socialDialogs.js (texto de ayuda).
+--
+-- Se exige en create_group (con su mensaje claro) y, como respaldo, en un disparador que solo mira
+-- los nombres que se crean o se cambian. NO es una restricción CHECK a propósito: un CHECK se vuelve
+-- a evaluar cuando pass_group_on cambia el creador de un grupo, y un grupo viejo con un nombre que
+-- no cumpla haría fallar a quien salga del grupo o borre su cuenta. Los grupos que ya existen no se
+-- tocan ni se revisan.
+create or replace function public.group_name_is_valid(p_name text)
+returns boolean
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select coalesce(
+    p_name ~ '^[A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF\u0100-\u017F _.-]+$'
+    and p_name ~ '[A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF\u0100-\u017F]'
+    and p_name !~* '\.[a-z]{2}'
+    and p_name !~ '  ',
+    false
+  );
+$$;
+
+create or replace function public.enforce_group_name()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if (tg_op = 'INSERT' or new.name is distinct from old.name) and not public.group_name_is_valid(new.name) then
+    raise exception 'El nombre del grupo solo puede llevar letras, números, espacios y . _ -' using errcode = '54000';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists study_groups_name_rule on public.study_groups;
+create trigger study_groups_name_rule
+  before insert or update of name on public.study_groups
+  for each row execute function public.enforce_group_name();
+
+-- Nadie las llama a mano; el disparador y create_group (que se ejecuta con los permisos de su dueño)
+-- las usan igual sin estos permisos.
+revoke all on function public.group_name_is_valid(text) from public, anon, authenticated;
+revoke all on function public.enforce_group_name() from public, anon, authenticated;

@@ -83,13 +83,39 @@ export function askEnableOnline({
   });
 }
 
-// Pide escribir BORRAR y, si la persona confirma, ejecuta onConfirm (que debe lanzar un error con
-// mensaje si algo falla: el mensaje se muestra aquí y la ventana sigue abierta para reintentar).
-// Devuelve true si la cuenta se borró, o undefined si cancela.
+// Pide la contraseña y escribir BORRAR y, si la persona confirma, ejecuta onConfirm(contraseña) (que
+// debe lanzar un error con mensaje si algo falla, por ejemplo una contraseña incorrecta: el mensaje se
+// muestra aquí y la ventana sigue abierta para reintentar). La contraseña solo se guarda en el campo
+// y se manda en esa llamada. Devuelve true si la cuenta se borró, o undefined si cancela.
 export function askDeleteAccount({ onConfirm }) {
   return openDialog({
     title: 'Borrar mi cuenta y mis datos',
     build: (close) => {
+      const password = h('input', {
+        type: 'password',
+        id: 'delete-password',
+        autocomplete: 'current-password',
+        'aria-describedby': 'delete-error',
+        oninput: update,
+      });
+      let shown = false;
+      const toggle = h(
+        'button',
+        {
+          type: 'button',
+          class: 'password-toggle',
+          'aria-label': 'Mostrar contraseña',
+          // Igual que en el inicio de sesión: no le quita el foco al campo (en el celular se cerraría el teclado)
+          onmousedown: (event) => event.preventDefault(),
+          onclick: () => {
+            shown = !shown;
+            password.type = shown ? 'text' : 'password';
+            toggle.textContent = shown ? 'Ocultar' : 'Mostrar';
+            toggle.setAttribute('aria-label', shown ? 'Ocultar contraseña' : 'Mostrar contraseña');
+          },
+        },
+        'Mostrar',
+      );
       const input = h('input', {
         type: 'text',
         id: 'delete-confirm',
@@ -102,7 +128,7 @@ export function askDeleteAccount({ onConfirm }) {
       const error = h('p', { class: 'form-error', id: 'delete-error', role: 'alert', hidden: true });
       const confirmButton = h('button', { type: 'submit', class: 'btn btn-danger btn-block', disabled: true }, 'Borrar para siempre');
       let busy = false;
-      const typed = () => input.value.trim().toUpperCase() === CONFIRM_WORD;
+      const typed = () => password.value !== '' && input.value.trim().toUpperCase() === CONFIRM_WORD;
       function update() {
         confirmButton.disabled = busy || !typed();
         error.hidden = true;
@@ -114,7 +140,7 @@ export function askDeleteAccount({ onConfirm }) {
         confirmButton.textContent = 'Borrando…';
         update();
         try {
-          await onConfirm();
+          await onConfirm(password.value);
           close(true);
         } catch (err) {
           error.textContent = err?.message || 'No se pudo borrar la cuenta. Inténtalo de nuevo.';
@@ -137,6 +163,7 @@ export function askDeleteAccount({ onConfirm }) {
           h('li', {}, 'tus amistades, solicitudes y bloqueos.'),
         ),
         h('p', {}, h('strong', {}, 'No se puede deshacer.')),
+        h('div', { class: 'field' }, h('label', { for: 'delete-password' }, 'Tu contraseña'), h('div', { class: 'password-field' }, password, toggle)),
         h(
           'div',
           { class: 'field' },

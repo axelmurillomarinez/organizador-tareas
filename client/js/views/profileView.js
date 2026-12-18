@@ -119,8 +119,8 @@ export async function buildProfile() {
   // se cierra la sesión (la cuenta ya no existe).
   async function onDeleteAccount() {
     const deleted = await askDeleteAccount({
-      onConfirm: async () => {
-        await api.post('/account/delete', { confirm: CONFIRM_WORD });
+      onConfirm: async (password) => {
+        await api.post('/account/delete', { confirm: CONFIRM_WORD, password });
       },
     });
     if (!deleted) return;

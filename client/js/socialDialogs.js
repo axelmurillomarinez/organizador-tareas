@@ -237,7 +237,7 @@ export function askCreateGroup({ onCreate }) {
         maxlength: 40,
         autocomplete: 'off',
         placeholder: 'Ej. Cálculo 3B',
-        'aria-describedby': 'group-name-error',
+        'aria-describedby': 'group-name-hint group-name-error',
         oninput: update,
       });
       const error = h('p', { class: 'form-error', id: 'group-name-error', role: 'alert', hidden: true });
@@ -268,7 +268,15 @@ export function askCreateGroup({ onCreate }) {
         'form',
         { class: 'stack', novalidate: true, onsubmit: submit },
         h('p', { class: 'muted small' }, 'Recibirás un código para compartir con tu clase o tu grupo. Puedes crear hasta 3 grupos y estar en hasta 5.'),
-        h('div', { class: 'field' }, h('label', { for: 'group-name' }, 'Nombre del grupo'), input, error),
+        h(
+          'div',
+          { class: 'field' },
+          h('label', { for: 'group-name' }, 'Nombre del grupo'),
+          input,
+          // Misma regla que db/schema.sql (group_name_is_valid) y que los apodos
+          h('p', { class: 'muted small', id: 'group-name-hint' }, 'Letras, números, espacios y . _ - (hasta 40 caracteres).'),
+          error,
+        ),
         create,
         h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => close() }, 'Cancelar'),
       );
