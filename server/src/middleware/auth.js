@@ -12,7 +12,65 @@ const inFlight = new Map(); // token -> Promise (las peticiones simultáneas com
 
 // Supabase no pudo responder (límite de peticiones, caída o sin red). No es culpa del token:
 // responder 401 haría que el cliente cierre la sesión del usuario.
-class AuthUnavailableError extends Error {}
+// quiet: no vuelve a escribirse en el registro (el tope global podría llenarlo de avisos iguales).
+class AuthUnavailableError extends Error {
+  constructor(message, quiet = false) {
+    super(message);
+    this.quiet = quiet;
+  }
+}
+
+// Tope global: cuántos tokens NUEVOS (que no están en la caché) se le preguntan a Supabase por minuto.
+// Protege el límite de Supabase Auth, que se comparte entre todas las personas porque todas las
+// preguntas salen desde la IP del servidor. Ventana fija en memoria, que se reinicia con el proceso.
+export const MAX_VALIDATIONS_PER_MINUTE = 300;
+const VALIDATION_WINDOW_MS = 60_000;
+let windowStart = 0;
+let windowCount = 0;
+
+function validationSlot(now = Date.now()) {
+  if (now - windowStart >= VALIDATION_WINDOW_MS) {
+    windowStart = now;
+    windowCount = 0;
+  }
+  windowCount += 1;
+  if (windowCount <= MAX_VALIDATIONS_PER_MINUTE) return 'ok';
+  return windowCount === MAX_VALIDATIONS_PER_MINUTE + 1 ? 'first-over' : 'over';
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function decodePart(part) {
+  try {
+    const value = JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
+    return value && typeof value === 'object' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+// Revisión local, sin red, de la FORMA del token: tres partes, algoritmo, vencimiento, audiencia,
+// emisor de Supabase Auth y un sub con forma de UUID. Un token basura o vencido recibe 401 sin gastar
+// una pregunta a Supabase. NO comprueba la firma (no hay clave para eso sin usar la secreta):
+// un token inventado con buena forma sigue llegando a Supabase, que es quien decide.
+export function tokenLooksValid(token, now = Date.now()) {
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  const header = decodePart(parts[0]);
+  const payload = decodePart(parts[1]);
+  if (!header || !payload) return false;
+  return (
+    typeof header.alg === 'string' &&
+    header.alg.toLowerCase() !== 'none' &&
+    typeof payload.exp === 'number' &&
+    payload.exp * 1000 > now &&
+    payload.aud === 'authenticated' &&
+    typeof payload.iss === 'string' &&
+    payload.iss.endsWith('/auth/v1') &&
+    typeof payload.sub === 'string' &&
+    UUID.test(payload.sub)
+  );
+}
 
 // Momento (ms) en que vence el JWT, leído de su payload. Solo sirve para acotar la caché;
 // quien decide si el token es válido es Supabase en getUser.
@@ -39,6 +97,8 @@ function remember(token, user) {
 }
 
 async function validateWithSupabase(token) {
+  const slot = validationSlot();
+  if (slot !== 'ok') throw new AuthUnavailableError('tope global de validaciones por minuto', slot === 'over');
   const { data, error } = await authClient.auth.getUser(token);
 
   if (error) {
@@ -84,6 +144,7 @@ export async function requireAuth(req, res, next) {
   if (scheme !== 'Bearer' || !token) {
     throw new HttpError(401, 'Falta el token de autenticación');
   }
+  if (!tokenLooksValid(token)) throw new HttpError(401, 'Token inválido o expirado');
 
   let user;
   try {
@@ -91,7 +152,7 @@ export async function requireAuth(req, res, next) {
   } catch (error) {
     if (!(error instanceof AuthUnavailableError)) throw error;
     // Nunca se registra el token, solo el estado que devolvió Supabase.
-    console.warn(`[auth] Supabase Auth no pudo validar el token (${error.message})`);
+    if (!error.quiet) console.warn(`[auth] Supabase Auth no pudo validar el token (${error.message})`);
     res.set('Retry-After', '5');
     res.status(503).json({
       error: 'No se pudo comprobar tu sesión en este momento. Inténtalo de nuevo en unos segundos.',

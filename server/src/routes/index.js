@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
+import { limitPerUser } from '../middleware/rateLimit.js';
 import tasksRouter from './tasks.js';
 import cardsRouter from './cards.js';
 import techniquesRouter from './techniques.js';
@@ -25,8 +26,9 @@ router.get('/config', (req, res) => {
   res.json({ supabaseUrl: env.supabaseUrl, supabaseAnonKey: env.supabaseAnonKey });
 });
 
-// Todo lo demás exige sesión
+// Todo lo demás exige sesión, y cada persona tiene un tope de peticiones por minuto
 router.use(requireAuth);
+router.use(limitPerUser);
 router.use('/tasks', tasksRouter);
 router.use('/cards', cardsRouter);
 router.use('/techniques', techniquesRouter);

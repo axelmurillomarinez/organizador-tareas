@@ -1,9 +1,21 @@
 // Autenticación con Supabase Auth. Los datos (tareas, rangos…) se piden a nuestra API.
-// La librería de Supabase se descarga solo cuando hace falta (initAuth): en el modo sin cuenta no se
-// pide nada a internet, así que la app abre aunque no haya conexión.
+// La librería de Supabase se carga solo cuando hace falta (initAuth): en el modo sin cuenta no se
+// pide nada, así que la app abre aunque no haya conexión. Sale del propio proyecto
+// (client/vendor/supabase.js, se genera con «npm run vendor» en server/), no de un CDN.
 import { FriendlyError, CONNECTION_MESSAGE } from './errors.js';
 
-const SUPABASE_MODULE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const SUPABASE_SCRIPT = '/vendor/supabase.js'; // archivo UMD: al cargarse define window.supabase
+
+function loadSupabase() {
+  if (window.supabase?.createClient) return Promise.resolve(window.supabase);
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = SUPABASE_SCRIPT;
+    script.onload = () => (window.supabase?.createClient ? resolve(window.supabase) : reject(new Error('sin createClient')));
+    script.onerror = () => reject(new Error('no se pudo cargar'));
+    document.head.append(script);
+  });
+}
 
 let client;
 
@@ -19,13 +31,14 @@ export async function initAuth() {
     throw new FriendlyError('No se pudo cargar la configuración del servidor. Inténtalo de nuevo en unos segundos.');
   }
   const { supabaseUrl, supabaseAnonKey } = await response.json();
-  let createClient;
+  let supabase;
   try {
-    ({ createClient } = await import(SUPABASE_MODULE));
-  } catch {
+    supabase = await loadSupabase();
+  } catch (error) {
+    console.error(`[auth] No se pudo cargar ${SUPABASE_SCRIPT} (${error.message}). ¿Ejecutaste "npm run vendor" en server/?`);
     throw new FriendlyError(CONNECTION_MESSAGE);
   }
-  client = createClient(supabaseUrl, supabaseAnonKey);
+  client = supabase.createClient(supabaseUrl, supabaseAnonKey);
 }
 
 export async function getSession() {
