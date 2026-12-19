@@ -96,7 +96,8 @@ export function buildAuth({ onUseLocal, notice = null } = {}) {
         h('h1', {}, 'Organizador de tareas'),
         h('p', { class: 'muted' }, 'Organiza tus tareas y estudia con método.'),
       ),
-      notice && h('p', { class: 'card invite-notice', role: 'status' }, notice),
+           // '' y no null: replaceChildren escribe el texto «null» si recibe null
+      notice ? h('p', { class: 'card invite-notice', role: 'status' }, notice) : '',
       h(
         'form',
         { class: 'card stack', onsubmit: onSubmit },
