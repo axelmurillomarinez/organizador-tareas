@@ -9,6 +9,7 @@ Stack: Node.js + Express (API REST) · Supabase (PostgreSQL + Auth) · frontend 
 ```
 db/       schema.sql, seed.sql
 server/   API Node.js/Express (también sirve el frontend)
+          (server/test/ son las pruebas automáticas: «npm test»)
 client/   Frontend: HTML, CSS y JavaScript (módulos ES), PWA
           (client/js/local/ es el modo «sin cuenta»;
            client/vendor/supabase.js es la librería de Supabase, se genera con «npm run vendor»)
@@ -73,6 +74,20 @@ Con el servidor corriendo, en Chrome o Edge aparece la opción **Instalar** en l
 ## Cambiar los colores
 
 Los colores están en las variables al inicio de `client/css/styles.css`. El tema claro/oscuro cambia solo según el dispositivo y el acento es morado (`--accent`).
+
+## Pruebas automáticas
+
+```bash
+cd server
+npm test
+```
+
+Corre las 21 pruebas de Node de `server/test/` (unas 1,400 comprobaciones, unos 7 segundos). No necesitan `npm install`, base de datos, internet ni navegador: Express, dotenv, cors y Supabase se simulan. Si algo falla, `npm test` termina en rojo y muestra las líneas `FALLA …` de la prueba que falló. Con `VERBOSE=1` (en PowerShell: `$env:VERBOSE=1; npm test`) muestran también las que pasan. Una sola prueba: `node --test test/nombre.test.mjs`.
+
+- **Qué comprueban:** las reglas del servidor, del modo sin cuenta y de la base de datos dicen lo mismo (las pruebas de paridad leen `db/schema.sql`, `db/seed.sql` y el código), el token y los topes, las cabeceras de seguridad y Turnstile, el verificador, los códigos QR y el service worker.
+- **`server/test/fixtures/`:** copias de las migraciones SQL de las fases 6, 7, 8, 9A y 9D (y dos trozos del schema de antes de la 9D) para comprobar que cada migración coincide con su bloque de `db/schema.sql`. No se ejecutan en ninguna base de datos.
+- **GitHub Actions:** `.github/workflows/test.yml` corre `npm test` con Node 22 en cada push a `main` y en cada pull request. Avisa, pero **no frena** el despliegue de Render, salvo que en Render pongas Auto-Deploy en «After CI Checks Pass».
+- **Lo que no cubren:** no hablan con Supabase real ni con un navegador, y solo se probaron con Node 22 (el `engines` del servidor dice 20 o más). Las pruebas de navegador (Playwright) y de base de datos (PostgreSQL real) no están en el repositorio.
 
 ## API
 

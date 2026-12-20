@@ -1,0 +1,272 @@
+// Pruebas de invitaciones, reportes y grupos (servicio y rutas, con una base de datos y un Express simulados).
+import assert from 'node:assert/strict';
+import { cpSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const url = (p) => pathToFileURL(p).href;
+const TMP = join(tmpdir(), 'org-test-srv7');
+rmSync(TMP, { recursive: true, force: true });
+mkdirSync(`${TMP}/node_modules/express`, { recursive: true });
+mkdirSync(`${TMP}/node_modules/dotenv`, { recursive: true });
+mkdirSync(`${TMP}/node_modules/cors`, { recursive: true });
+mkdirSync(`${TMP}/node_modules/@supabase/supabase-js`, { recursive: true });
+for (const [name, main] of [['express', 'index.js'], ['dotenv', 'config.js'], ['cors', 'index.js'], ['@supabase/supabase-js', 'index.js']]) {
+  writeFileSync(`${TMP}/node_modules/${name}/package.json`, JSON.stringify({ name, type: 'module', main, exports: name === 'dotenv' ? { './config': './config.js' } : { '.': `./${main}` } }));
+}
+writeFileSync(`${TMP}/node_modules/express/index.js`, `
+export function Router() {
+  const routes = [];
+  const router = { routes };
+  for (const m of ['get', 'post', 'put', 'patch', 'delete']) router[m] = (path, ...handlers) => routes.push({ method: m.toUpperCase(), path, handlers });
+  router.use = (...args) => routes.push({ method: 'USE', args });
+  return router;
+}
+export default function express() {}
+express.json = () => () => {}; express.static = () => () => {};
+`);
+writeFileSync(`${TMP}/node_modules/dotenv/config.js`, '');
+writeFileSync(`${TMP}/node_modules/cors/index.js`, 'export default () => () => {};');
+writeFileSync(`${TMP}/node_modules/@supabase/supabase-js/index.js`, `
+globalThis.__getUserCalls = 0;
+export function createClient() { return { auth: { getUser: async () => { globalThis.__getUserCalls++; return { data: { user: { id: 'u1' } }, error: null }; } } }; }
+`);
+cpSync(`${ROOT}/server/src`, `${TMP}/src`, { recursive: true });
+process.env.SUPABASE_URL = 'http://localhost:54321';
+process.env.SUPABASE_ANON_KEY = 'sb_publishable_test';
+
+const svc = await import(url(`${TMP}/src/services/online.service.js`));
+const { DEFAULT_AVATAR } = await import(url(`${TMP}/src/services/profile.service.js`));
+const onlineRouter = (await import(url(`${TMP}/src/routes/online.js`))).default;
+const groupsSvc = await import(url(`${TMP}/src/services/groups.service.js`));
+const groupsRouter = (await import(url(`${TMP}/src/routes/groups.js`))).default;
+const accountRouter = (await import(url(`${TMP}/src/routes/account.js`))).default;
+const indexRouter = (await import(url(`${TMP}/src/routes/index.js`))).default;
+const { requireAuth } = await import(url(`${TMP}/src/middleware/auth.js`));
+
+let pass = 0, fail = 0;
+const ok = (label, cond, extra = '') => { if (cond) { pass++; if (process.env.VERBOSE) console.log('ok   ', label); } else { fail++; console.log('FALLA', label, extra); } };
+async function outcome(fn) { try { return { value: await fn() }; } catch (e) { return { status: e.status, message: e.message }; } }
+const ID = '0b9a6a9c-6b5e-4a3c-9a8e-1d2f3a4b5c6d';
+
+// db simulada: rpc(name, args) → respuesta configurada por nombre
+function mockDb(responses = {}) {
+  const calls = [];
+  return {
+    calls,
+    async rpc(name, args) {
+      calls.push([name, args]);
+      const r = responses[name];
+      const value = typeof r === 'function' ? r(args) : r;
+      return value ?? { data: null, error: null };
+    },
+  };
+}
+const data = (value) => ({ data: value, error: null });
+const rpcError = (code, message = 'x') => ({ data: null, error: { code, message } });
+
+
+const TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+const MEMBER = '5d6f7a8b-1c2d-4e3f-8a9b-0c1d2e3f4a5b';
+const GROUP = '7e8f9a0b-2c3d-4e5f-9a0b-1c2d3e4f5a6b';
+
+// ---------------------------------------------------------------- invitaciones
+{
+  const db = mockDb({ ensure_friend_invite: data({ ok: true, token: TOKEN, expires_at: '2026-12-12T00:00:00Z', max_uses: 5, uses: 2, inviter_id: 'x' }) });
+  const r = await svc.ensureInvite(db);
+  ok('invitación: devuelve token, caducidad y usos', JSON.stringify(r) === JSON.stringify({ token: TOKEN, expires_at: '2026-12-12T00:00:00Z', max_uses: 5, uses: 2 }), JSON.stringify(r));
+  ok('invitación: llama a ensure_friend_invite sin argumentos', JSON.stringify(db.calls) === JSON.stringify([['ensure_friend_invite', {}]]));
+  const off = await outcome(() => svc.ensureInvite(mockDb({ ensure_friend_invite: data({ ok: false, reason: 'online_off' }) })));
+  ok('invitación: modo online apagado → 409', off.status === 409 && /Activa el modo online/.test(off.message), JSON.stringify(off));
+  const rv = mockDb({ revoke_friend_invite: data({ ok: true }) });
+  ok('invitación: cancelar', JSON.stringify(await svc.revokeInvite(rv)) === '{"ok":true}' && rv.calls[0][0] === 'revoke_friend_invite');
+}
+{
+  const db = mockDb({ preview_friend_invite: data({ ok: true, nickname: 'Ana', avatar: null, already_friends: false, inviter_id: 'x' }) });
+  const r = await svc.previewInvite(db, { token: TOKEN.toUpperCase() });
+  ok('preview: devuelve apodo, avatar por defecto y si ya son amigos', JSON.stringify(r) === JSON.stringify({ nickname: 'Ana', avatar: DEFAULT_AVATAR, already_friends: false }), JSON.stringify(r));
+  ok('preview: el token se envía en minúsculas', db.calls[0][1].p_token === TOKEN, JSON.stringify(db.calls));
+  const sp = await svc.previewInvite(mockDb({ preview_friend_invite: data({ ok: true, nickname: null, already_friends: true }) }), { token: `  ${TOKEN} ` });
+  ok('preview: acepta espacios alrededor y apodo vacío', sp.nickname === null && sp.already_friends === true, JSON.stringify(sp));
+  for (const bad of [undefined, null, 5, '', 'abc', TOKEN + 'a', TOKEN.slice(1), 'z'.repeat(32), `${TOKEN}\n${TOKEN}`, "' or 1=1 --", [TOKEN], { a: 1 }]) {
+    const db2 = mockDb({});
+    const o = await outcome(() => svc.previewInvite(db2, { token: bad }));
+    ok(`preview: token inválido ${JSON.stringify(bad)?.slice(0, 20)} → 400 sin llamar a la base`, o.status === 400 && db2.calls.length === 0, JSON.stringify(o));
+    const o2 = await outcome(() => svc.acceptInvite(db2, { token: bad }));
+    ok(`aceptar: token inválido ${JSON.stringify(bad)?.slice(0, 20)} → 400 sin llamar a la base`, o2.status === 400 && db2.calls.length === 0, JSON.stringify(o2));
+  }
+  const nobody = await outcome(() => svc.previewInvite(mockDb({}), undefined));
+  ok('preview: sin cuerpo → 400', nobody.status === 400);
+}
+{
+  const db = mockDb({ accept_friend_invite: data({ ok: true, id: ID, nickname: 'Ana', avatar: 'panda', requester_id: 'x' }) });
+  const r = await svc.acceptInvite(db, { token: TOKEN });
+  ok('aceptar: devuelve id de la amistad, apodo y avatar (nada más)', JSON.stringify(r) === JSON.stringify({ id: ID, nickname: 'Ana', avatar: 'panda' }), JSON.stringify(r));
+  ok('aceptar: llama a accept_friend_invite con p_token', JSON.stringify(db.calls) === JSON.stringify([['accept_friend_invite', { p_token: TOKEN }]]));
+  const expected = {
+    bad_token: [404, /no es válido/], invite_closed: [410, /ya no sirve/], own_invite: [400, /propio enlace/], already_used: [409, /Ya usaste/],
+    online_off: [409, /Activa el modo online/], too_many_attempts: [403, /demasiados/], blocked_by_me: [409, /bloqueada/], already_friends: [409, /Ya son amigos/],
+    friend_limit: [409, /50 amigos/], unavailable: [409, /No se pudo completar/],
+  };
+  for (const [reason, [status, re]] of Object.entries(expected)) {
+    const o = await outcome(() => svc.acceptInvite(mockDb({ accept_friend_invite: data({ ok: false, reason }) }), { token: TOKEN }));
+    ok(`aceptar: ${reason} → ${status}`, o.status === status && re.test(o.message), JSON.stringify(o));
+    ok(`aceptar: el mensaje de ${reason} no contiene el token`, !o.message.includes(TOKEN));
+  }
+  const unknown = await outcome(() => svc.acceptInvite(mockDb({ accept_friend_invite: data({ ok: false, reason: 'nuevo_motivo' }) }), { token: TOKEN }));
+  ok('aceptar: motivo desconocido → 500 genérico', unknown.status === 500 && /No se pudo completar/.test(unknown.message), JSON.stringify(unknown));
+  const noauth = await outcome(() => svc.acceptInvite(mockDb({ accept_friend_invite: rpcError('28000') }), { token: TOKEN }));
+  ok('aceptar: sesión inválida → 401', noauth.status === 401, JSON.stringify(noauth));
+  const dberr = await outcome(() => svc.acceptInvite(mockDb({ accept_friend_invite: rpcError('42883', 'function does not exist') }), { token: TOKEN }));
+  ok('aceptar: la función no existe (migración sin correr) → 500 (el cliente muestra un mensaje genérico)', dberr.status === 500, JSON.stringify(dberr));
+}
+
+// ---------------------------------------------------------------- reportes
+{
+  ok('reportes: 5 motivos', JSON.stringify(svc.REPORT_REASONS) === JSON.stringify(['offensive_nickname', 'harassment', 'spam', 'impersonation', 'other']));
+  for (const reason of svc.REPORT_REASONS) {
+    const db = mockDb({ report_friend: data({ ok: true }) });
+    const r = await svc.reportFriend(db, ID, { reason });
+    ok(`reportar amigo: ${reason}`, r.ok === true && JSON.stringify(db.calls) === JSON.stringify([['report_friend', { p_friendship_id: ID, p_reason: reason }]]));
+  }
+  for (const bad of [undefined, null, '', 'insulto', 'SPAM', 5, ['spam'], 'spam ']) {
+    const db = mockDb({});
+    const o = await outcome(() => svc.reportFriend(db, ID, { reason: bad }));
+    ok(`reportar amigo: motivo inválido ${JSON.stringify(bad)} → 400 sin llamar a la base`, o.status === 400 && db.calls.length === 0, JSON.stringify(o));
+  }
+  const badId = await outcome(() => svc.reportFriend(mockDb({}), 'no-es-uuid', { reason: 'spam' }));
+  ok('reportar amigo: id inválido → 400', badId.status === 400);
+  const noBody = await outcome(() => svc.reportFriend(mockDb({}), ID));
+  ok('reportar amigo: sin cuerpo → 400', noBody.status === 400);
+  const lim = await outcome(() => svc.reportFriend(mockDb({ report_friend: data({ ok: false, reason: 'reports_limit' }) }), ID, { reason: 'spam' }));
+  ok('reportar amigo: límite diario → 409 con mensaje', lim.status === 409 && /10 cada 24 horas/.test(lim.message), JSON.stringify(lim));
+  const nf = await outcome(() => svc.reportFriend(mockDb({ report_friend: data({ ok: false, reason: 'not_found' }) }), ID, { reason: 'spam' }));
+  ok('reportar amigo: no encontrado → 404', nf.status === 404);
+}
+
+// ---------------------------------------------------------------- grupos: listar y crear
+{
+  const rows = [
+    { id: 'b', name: 'Zoología', is_creator: false, code: 'SECRETO1', member_count: 3 },
+    { id: 'a', name: 'álgebra', is_creator: true, code: 'ABCD2345', member_count: 5, creator_id: 'x' },
+    { id: 'c', name: 'Biología', is_creator: false, code: null, member_count: 1 },
+  ];
+  const db = mockDb({ list_groups: data(rows) });
+  const r = await groupsSvc.listGroups(db);
+  ok('grupos: orden alfabético en español', r.map((g) => g.name).join('|') === 'álgebra|Biología|Zoología', JSON.stringify(r));
+  ok('grupos: el código solo sale al creador (aunque la base lo enviara a otro)', r[0].code === 'ABCD2345' && r.slice(1).every((g) => g.code === null), JSON.stringify(r));
+  ok('grupos: solo campos conocidos', r.every((g) => JSON.stringify(Object.keys(g)) === '["id","name","is_creator","code","member_count"]'), JSON.stringify(r));
+  const none = await groupsSvc.listGroups(mockDb({ list_groups: data(null) }));
+  ok('grupos: sin datos → lista vacía', Array.isArray(none) && none.length === 0);
+}
+{
+  const db = mockDb({ create_group: data({ ok: true, id: GROUP, name: 'Mi clase', code: 'ABCD2345', creator_id: 'x' }) });
+  const r = await groupsSvc.createGroup(db, { name: '  Mi clase ' });
+  ok('crear grupo: devuelve id, nombre y código', JSON.stringify(r) === JSON.stringify({ id: GROUP, name: 'Mi clase', code: 'ABCD2345' }), JSON.stringify(r));
+  ok('crear grupo: manda el nombre a la base (ella lo limpia y valida)', db.calls[0][0] === 'create_group' && db.calls[0][1].p_name === '  Mi clase ');
+  for (const bad of [undefined, null, 5, ['x'], 'x'.repeat(201)]) {
+    const db2 = mockDb({});
+    const o = await outcome(() => groupsSvc.createGroup(db2, { name: bad }));
+    ok(`crear grupo: nombre inválido ${JSON.stringify(bad)?.slice(0, 12)} → 400 sin llamar a la base`, o.status === 400 && db2.calls.length === 0, JSON.stringify(o));
+  }
+  const exp = { bad_name: 400, name_not_allowed: 400, too_many_created: 409, too_many_groups: 409, online_off: 409, code_unavailable: 503 };
+  for (const [reason, status] of Object.entries(exp)) {
+    const o = await outcome(() => groupsSvc.createGroup(mockDb({ create_group: data({ ok: false, reason }) }), { name: 'x' }));
+    ok(`crear grupo: ${reason} → ${status}`, o.status === status && o.message.length > 10, JSON.stringify(o));
+  }
+}
+
+// ---------------------------------------------------------------- grupos: entrar
+{
+  const db = mockDb({ join_group: data({ ok: true, id: GROUP, name: 'Mi clase', creator_id: 'x' }) });
+  const r = await groupsSvc.joinGroup(db, { code: 'abcd-2345' });
+  ok('entrar: normaliza el código (guion y minúsculas)', db.calls[0][1].p_code === 'ABCD2345' && JSON.stringify(r) === JSON.stringify({ id: GROUP, name: 'Mi clase' }), JSON.stringify([db.calls, r]));
+  for (const bad of [undefined, null, 5, '', 'ABC', 'ABCD23456', 'x'.repeat(41), '--------', '    ', 'ABCD2345' + ' '.repeat(40), 'ABCD-2345' + '-'.repeat(100)]) {
+    const db2 = mockDb({});
+    const o = await outcome(() => groupsSvc.joinGroup(db2, { code: bad }));
+    ok(`entrar: código inválido ${JSON.stringify(bad)?.slice(0, 12)} → 400 sin llamar a la base`, o.status === 400 && db2.calls.length === 0, JSON.stringify(o));
+  }
+  const bc = await outcome(() => groupsSvc.joinGroup(mockDb({ join_group: data({ ok: false, reason: 'bad_code' }) }), { code: 'ABCD2345' }));
+  ok('entrar: bad_code dice «grupo», no «amigo»', bc.status === 404 && /grupo con ese código/.test(bc.message) && !/nadie/.test(bc.message), JSON.stringify(bc));
+  const fr = await outcome(() => svc.sendRequest(mockDb({ send_friend_request: data({ ok: false, reason: 'bad_code' }) }), { code: 'ABCD2345' }));
+  ok('solicitud de amigo: bad_code sigue diciendo «nadie» (el mensaje de grupos no se filtró)', fr.status === 404 && /nadie/.test(fr.message), JSON.stringify(fr));
+  const exp = { too_many_attempts: [403, /demasiados/], group_full: [409, /40 personas/], already_member: [409, /Ya estás/], too_many_groups: [409, /5 grupos/], online_off: [409, /modo online/] };
+  for (const [reason, [status, re]] of Object.entries(exp)) {
+    const o = await outcome(() => groupsSvc.joinGroup(mockDb({ join_group: data({ ok: false, reason }) }), { code: 'ABCD2345' }));
+    ok(`entrar: ${reason} → ${status}`, o.status === status && re.test(o.message), JSON.stringify(o));
+  }
+}
+
+// ---------------------------------------------------------------- grupos: miembros y acciones
+{
+  const members = [
+    { id: 'm1', nickname: 'Zoe', avatar: 'panda', rank_id: 2, rank_name: 'Estudiante', is_creator: false, is_me: false, user_id: 'SECRETO', email: 'x@y.z' },
+    { id: 'm2', nickname: null, avatar: null, rank_id: 1, rank_name: 'Novato', is_creator: false, is_me: true },
+    { id: 'm3', nickname: 'Álvaro', avatar: 'zorro', rank_id: 1, rank_name: 'Novato', is_creator: true, is_me: false },
+    { id: 'm4', nickname: 'ana', avatar: 'gato', rank_id: 3, rank_name: 'Experto', is_creator: false, is_me: false },
+  ];
+  const db = mockDb({ list_group_members: data({ ok: true, members }) });
+  const r = await groupsSvc.listMembers(db, GROUP);
+  ok('miembros: primero el creador y luego orden alfabético, sin apodo al final', r.map((m) => m.id).join(',') === 'm3,m4,m1,m2', r.map((m) => m.id).join(','));
+  ok('miembros: avatar por defecto', r.find((m) => m.id === 'm2').avatar === DEFAULT_AVATAR);
+  ok('miembros: no pasa user_id ni correo aunque la base los enviara', !JSON.stringify(r).includes('SECRETO') && !JSON.stringify(r).includes('x@y.z'));
+  ok('miembros: llama a list_group_members con el id', JSON.stringify(db.calls) === JSON.stringify([['list_group_members', { p_group_id: GROUP }]]));
+  const nf = await outcome(() => groupsSvc.listMembers(mockDb({ list_group_members: data({ ok: false, reason: 'not_found' }) }), GROUP));
+  ok('miembros: grupo ajeno → 404', nf.status === 404);
+  const bi = await outcome(() => groupsSvc.listMembers(mockDb({}), 'no-uuid'));
+  ok('miembros: id inválido → 400', bi.status === 400);
+}
+{
+  const calls = [
+    ['salir', () => groupsSvc.leaveGroup(mockDb({ leave_group: data({ ok: true, group_deleted: true }) }), GROUP), (r) => r.group_deleted === true],
+    ['salir (sin borrar)', () => groupsSvc.leaveGroup(mockDb({ leave_group: data({ ok: true }) }), GROUP), (r) => r.group_deleted === false],
+    ['cambiar código', () => groupsSvc.regenerateGroupCode(mockDb({ regenerate_group_code: data({ ok: true, code: 'WXYZ2345' }) }), GROUP), (r) => r.code === 'WXYZ2345' && Object.keys(r).length === 1],
+    ['expulsar', () => groupsSvc.expelMember(mockDb({ expel_member: data({ ok: true }) }), MEMBER), (r) => r.ok === true],
+    ['bloquear miembro', () => groupsSvc.blockMember(mockDb({ block_group_member: data({ ok: true }) }), MEMBER), (r) => r.ok === true],
+    ['reportar miembro', () => groupsSvc.reportMember(mockDb({ report_group_member: data({ ok: true }) }), MEMBER, { reason: 'harassment' }), (r) => r.ok === true],
+  ];
+  for (const [label, fn, test] of calls) ok(`grupos: ${label}`, test(await fn()));
+  const rb = mockDb({ report_group_member: data({ ok: true }) });
+  await groupsSvc.reportMember(rb, MEMBER, { reason: 'spam' });
+  ok('reportar miembro: manda p_member_id y p_reason', JSON.stringify(rb.calls) === JSON.stringify([['report_group_member', { p_member_id: MEMBER, p_reason: 'spam' }]]));
+  const badReason = await outcome(() => groupsSvc.reportMember(mockDb({}), MEMBER, { reason: 'x' }));
+  ok('reportar miembro: motivo inválido → 400', badReason.status === 400);
+  for (const [label, fn] of [['salir', () => groupsSvc.leaveGroup(mockDb({}), 'x')], ['código', () => groupsSvc.regenerateGroupCode(mockDb({}), 'x')], ['expulsar', () => groupsSvc.expelMember(mockDb({}), 'x')], ['bloquear', () => groupsSvc.blockMember(mockDb({}), 'x')], ['reportar', () => groupsSvc.reportMember(mockDb({}), 'x', { reason: 'spam' })]]) {
+    const o = await outcome(fn);
+    ok(`grupos: ${label} con id inválido → 400`, o.status === 400);
+  }
+  const nf = await outcome(() => groupsSvc.expelMember(mockDb({ expel_member: data({ ok: false, reason: 'not_found' }) }), MEMBER));
+  ok('expulsar: no creador o miembro inexistente → 404', nf.status === 404);
+}
+
+// ---------------------------------------------------------------- rutas
+{
+  const find = (router, method, path) => router.routes.find((r) => r.method === method && r.path === path);
+  const need = [['POST', '/invite'], ['DELETE', '/invite'], ['POST', '/invite/preview'], ['POST', '/invite/accept'], ['POST', '/friendships/:id/report']];
+  for (const [m, p] of need) ok(`ruta online ${m} ${p}`, Boolean(find(onlineRouter, m, p)));
+  ok('ninguna ruta de invitación lleva el token en la URL', !onlineRouter.routes.some((r) => /token/i.test(r.path ?? '')));
+  const gneed = [['GET', '/'], ['POST', '/'], ['POST', '/join'], ['GET', '/:id/members'], ['POST', '/:id/leave'], ['POST', '/:id/code'], ['POST', '/members/:memberId/expel'], ['POST', '/members/:memberId/block'], ['POST', '/members/:memberId/report']];
+  for (const [m, p] of gneed) ok(`ruta grupos ${m} ${p}`, Boolean(find(groupsRouter, m, p)));
+  ok('grupos: no hay rutas DELETE ni PUT/PATCH (solo las acordadas)', groupsRouter.routes.length === gneed.length, String(groupsRouter.routes.length));
+  ok('ninguna ruta de grupos lleva el código en la URL', !groupsRouter.routes.some((r) => /code$/.test(r.path) && r.method === 'GET'));
+  const use = indexRouter.routes.filter((r) => r.method === 'USE');
+  const iAuth = use.findIndex((r) => r.args[0] === requireAuth);
+  const iGroups = use.findIndex((r) => r.args[0] === '/groups');
+  ok('/groups está montado y después de requireAuth', iGroups > iAuth && iAuth >= 0, `${iAuth} ${iGroups}`);
+  // los manejadores llaman al servicio con el cuerpo y responden
+  const h = find(groupsRouter, 'POST', '/').handlers.at(-1);
+  const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+  await h({ db: mockDb({ create_group: data({ ok: true, id: GROUP, name: 'X', code: 'ABCD2345' }) }), body: { name: 'X' } }, res);
+  ok('POST /groups responde 201 con el grupo', res.statusCode === 201 && res.body.code === 'ABCD2345', JSON.stringify(res));
+  const res2 = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+  await find(groupsRouter, 'POST', '/join').handlers.at(-1)({ db: mockDb({ join_group: data({ ok: true, id: GROUP, name: 'X' }) }), body: { code: 'ABCD2345' } }, res2);
+  ok('POST /groups/join responde 200', res2.statusCode === 200 && res2.body.id === GROUP);
+  const res3 = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+  await find(onlineRouter, 'POST', '/invite/accept').handlers.at(-1)({ db: mockDb({ accept_friend_invite: data({ ok: true, id: ID, nickname: 'A', avatar: 'panda' }) }), body: { token: TOKEN } }, res3);
+  ok('POST /online/invite/accept responde la amistad', res3.body?.id === ID);
+}
+
+console.log(`\n${pass}/${pass + fail} comprobaciones correctas`);
+process.exit(fail ? 1 : 0);
