@@ -101,6 +101,7 @@ ok('.env.example documenta TURNSTILE_SITE_KEY vacía y que la secreta va en Supa
 // ======================================================================== cliente: auth.js
 const store = { scripts: [], removed: [] };
 globalThis.window = globalThis;
+globalThis.location = { hash: '', origin: 'http://x.test' }; // initAuth lee la dirección (fase 10: enlace del correo)
 globalThis.document = {
   createElement: (tag) => ({ tag, remove() { store.removed.push(this); store.scripts = store.scripts.filter((s) => s !== this); } }),
   head: { append: (el) => store.scripts.push(el) },

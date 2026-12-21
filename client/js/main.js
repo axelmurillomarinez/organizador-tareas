@@ -1,7 +1,8 @@
 import { h, toast } from './ui.js';
 import { userMessage } from './errors.js';
-import { initAuth, getSession, onAuthChange, signOut } from './auth.js';
+import { initAuth, getSession, onAuthChange, signOut, isRecovering, finishRecovery, takeLinkError } from './auth.js';
 import { buildAuth } from './views/authView.js';
+import { buildNewPassword } from './views/newPasswordView.js';
 import { buildHome } from './views/homeView.js';
 import { buildTask } from './views/taskView.js';
 import { buildProfile } from './views/profileView.js';
@@ -18,6 +19,7 @@ let loggedIn = false;
 let booted = false;
 let routeRun = 0; // identifica la navegación más reciente
 let cleanup = null; // limpieza de la vista actual (temporizadores, etc.)
+let linkNotice = null; // aviso en el acceso si el enlace del correo venció o ya se usó
 const INVITE_NOTICE = 'Te invitaron a ser amigo en Organizador de tareas. Inicia sesión o crea una cuenta y podrás aceptar la invitación.';
 
 // Entrar sin cuenta desde la pantalla de error (por ejemplo, si no hay internet al abrir la app)
@@ -75,10 +77,22 @@ async function route() {
     // Enlace o QR de invitación: #/join/<enlace de 32 letras y números>
     const join = location.hash.match(/^#\/join\/([0-9a-fA-F]{32})$/);
     const invite = join && TOKEN_PATTERN.test(join[1]) ? join[1].toLowerCase() : null;
-    if (!loggedIn) {
+    if (loggedIn && isRecovering()) {
+      // Llegó por el enlace del correo de «¿Olvidaste tu contraseña?»: antes de usar la app elige una contraseña nueva
+      view = buildNewPassword({
+        onDone: () => {
+          finishRecovery();
+          route();
+        },
+        onCancel: async () => {
+          finishRecovery();
+          await signOut(); // cierra la sesión que abrió el enlace; onAuthChange abre el acceso
+        },
+      });
+    } else if (!loggedIn) {
       // Sin sesión se guarda la invitación para retomarla al entrar o al crear la cuenta
       if (invite) savePendingInvite(invite);
-      view = buildAuth({ onUseLocal: enterLocalMode, notice: invite ? INVITE_NOTICE : null });
+      view = buildAuth({ onUseLocal: enterLocalMode, notice: invite ? INVITE_NOTICE : linkNotice });
     } else if (invite) {
       clearPendingInvite(); // ya se está viendo: no se vuelve a abrir sola
       view = LOCAL_MODE ? buildJoinLocal(invite) : await buildJoin(invite);
@@ -130,15 +144,22 @@ async function boot() {
     const session = await getSession();
     loggedIn = Boolean(session);
     if (session) resumeFocus(session.user.id);
+    else finishRecovery(); // el enlace del correo no abrió sesión (venció o ya se usó): no hay contraseña que cambiar
+    linkNotice = takeLinkError();
+    // La librería ya leyó el enlace: fuera de la dirección, para que el token no quede en el historial
+    if (/access_token|error_code/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   } catch (error) {
     showError(error);
     return;
   }
 
-  onAuthChange((session) => {
+  onAuthChange((session, event) => {
     const now = Boolean(session);
+    // Con el enlace del correo puede llegar «contraseña nueva» con la sesión ya abierta: se vuelve a dibujar
+    if (now === loggedIn && event === 'PASSWORD_RECOVERY') return void setTimeout(route, 0);
     if (now === loggedIn) return;
     loggedIn = now;
+    if (now) linkNotice = null;
     // El modo enfoque es de cada cuenta: se apaga al salir y se retoma al entrar
     if (now) resumeFocus(session.user.id);
     else clearFocus();

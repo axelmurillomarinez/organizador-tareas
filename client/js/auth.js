@@ -106,6 +106,31 @@ export function mountCaptcha(container) {
 
 let client;
 
+// Recuperar contraseña (fase 10): el enlace del correo abre la app con una sesión de recuperación en la dirección
+// (#access_token=…&type=recovery). La librería la lee y la borra sola al crear el cliente, así que se anota ANTES de crearlo.
+// Mientras `recovering` sea true, main.js muestra «Contraseña nueva» en lugar de la app.
+let recovering = false;
+let linkError = null; // mensaje si el enlace del correo venció, ya se usó o no es válido
+export const isRecovering = () => recovering;
+export const finishRecovery = () => {
+  recovering = false;
+};
+export function takeLinkError() {
+  const message = linkError;
+  linkError = null;
+  return message;
+}
+
+function readEmailLink() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  recovering = params.has('access_token') && params.get('type') === 'recovery';
+  linkError = null;
+  if (params.has('error') || params.has('error_code')) {
+    const why = params.get('error_code') === 'otp_expired' ? 'venció o ya se usó' : 'no es válido';
+    linkError = `El enlace del correo ${why}. Pide uno nuevo con «¿Olvidaste tu contraseña?».`;
+  }
+}
+
 // La URL y la clave publishable las entrega el servidor (GET /api/config).
 export async function initAuth() {
   let response;
@@ -126,6 +151,7 @@ export async function initAuth() {
     console.error(`[auth] No se pudo cargar ${SUPABASE_SCRIPT} (${error.message}). ¿Ejecutaste "npm run vendor" en server/?`);
     throw new FriendlyError(CONNECTION_MESSAGE);
   }
+  readEmailLink();
   client = supabase.createClient(supabaseUrl, supabaseAnonKey);
 }
 
@@ -156,9 +182,25 @@ export async function signOut() {
   await client.auth.signOut();
 }
 
-// Avisa solo cuando cambia entre "con sesión" y "sin sesión" (no en cada refresco de token).
+// Manda el correo con el enlace para elegir una contraseña nueva. Supabase responde igual exista o no la cuenta.
+export async function requestPasswordReset(email, captchaToken) {
+  // La «/» final hace que coincida con «<dirección de la app>/**» en Redirect URLs de Supabase
+  const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}/`, captchaToken });
+  if (error) throw error;
+}
+
+// Cambia la contraseña de la sesión abierta (la que abrió el enlace del correo).
+export async function updatePassword(password) {
+  const { error } = await client.auth.updateUser({ password });
+  if (error) throw error;
+}
+
+// callback(session, event): se llama en cada cambio de sesión y en cada refresco de token; quien lo usa filtra.
 export function onAuthChange(callback) {
-  client.auth.onAuthStateChange((_event, session) => callback(session));
+  client.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') recovering = true; // respaldo, por si la dirección ya no traía el aviso
+    callback(session, event);
+  });
 }
 
 const AUTH_MESSAGES = {
@@ -168,6 +210,7 @@ const AUTH_MESSAGES = {
   email_exists: 'Ese correo ya está registrado. Inicia sesión.',
   email_address_invalid: 'El correo no es válido. Revísalo e inténtalo de nuevo.',
   weak_password: `La contraseña es muy débil. Usa al menos ${MIN_PASSWORD} caracteres.`,
+  same_password: 'La contraseña nueva tiene que ser distinta de la anterior.',
   captcha_failed:
     'No pudimos comprobar que eres una persona. Si usas un bloqueador de anuncios, desactívalo para este sitio, recarga la página e inténtalo de nuevo.',
   over_email_send_rate_limit: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.',
@@ -184,6 +227,7 @@ const isNetworkError = (error) =>
 export function authErrorMessage(error) {
   if (AUTH_MESSAGES[error.code]) return AUTH_MESSAGES[error.code];
   if (error.status === 429) return AUTH_MESSAGES.over_request_rate_limit;
+  if (error.name === 'AuthSessionMissingError') return 'Tu sesión venció. Pide un enlace nuevo con «¿Olvidaste tu contraseña?».';
   if (isNetworkError(error)) return CONNECTION_MESSAGE;
   console.error('[auth]', error);
   return 'No se pudo completar la acción. Inténtalo de nuevo.';

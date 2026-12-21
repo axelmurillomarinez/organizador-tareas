@@ -65,15 +65,33 @@ Sin esto la app funciona igual que antes (sin casilla de comprobación). Con est
 
 Para quitarlo, en el orden inverso: primero desactiva CAPTCHA en Supabase y después borra `TURNSTILE_SITE_KEY`. Si quitas la variable con CAPTCHA aún activo en Supabase, nadie puede iniciar sesión.
 
-**Confirmar correo (Confirm email) sigue apagado.** Prenderlo con el correo por defecto de Supabase deja a los nuevos sin poder registrarse: ese servicio solo entrega a miembros del equipo del proyecto y con un tope de unos 2 correos por hora. Para prenderlo hay que configurar antes un SMTP propio (Authentication → Emails → SMTP Settings) y comprobar que llega el correo de confirmación.
+**Confirmar correo (Confirm email) sigue apagado.** Prenderlo con el correo por defecto de Supabase deja a los nuevos sin poder registrarse: ese servicio solo entrega a miembros del equipo del proyecto y con un tope de unos 2 correos por hora. Con el SMTP propio de la sección 4 ya podría prenderse, pero se decidió dejarlo apagado: los correos de Gmail pueden caer en spam y, con la confirmación prendida, quien no encuentre el correo no podría registrarse. Antes de prenderlo, comprueba que el correo llega a la bandeja con direcciones de varios proveedores (Gmail, Outlook, correos de escuela).
+
+### 4. Correo de Supabase y recuperar contraseña (fase 10)
+
+«¿Olvidaste tu contraseña?» manda un correo con un enlace, y para escribirle a cualquier persona Supabase necesita un SMTP propio. Esto se configura en Gmail y en el panel de Supabase; **el código y el repositorio no guardan ninguna clave de correo**.
+
+1. Crea una cuenta de Gmail **solo para la app** (no la personal): la contraseña de aplicación da acceso al correo de esa cuenta. Activa la verificación en dos pasos y crea una contraseña de aplicación en myaccount.google.com/apppasswords (si esa página dice que la opción no está disponible, falta la verificación en dos pasos). Cópiala **sin espacios**.
+2. En Supabase → **Authentication → Emails → SMTP Settings** activa *Enable custom SMTP*: *Sender email* y *Username* = el Gmail completo, *Sender name* = `Organizador de tareas`, *Host* = `smtp.gmail.com`, *Port number* = `465`, *Password* = la contraseña de aplicación. **Solo va ahí**: nunca en el repositorio, en `.env`, en Render ni en un chat. El panel muestra el aviso «designed for sending personal rather than transactional email»: es normal con Gmail. Al activarlo, el tope de Supabase sube a 30 correos por hora; Gmail personal manda hasta 500 al día.
+3. En **Authentication → URL Configuration**: *Site URL* = la dirección de Render, y en *Redirect URLs* la misma con `/**` al final (`https://organizador-tareas-rk1k.onrender.com/**`). La app manda su dirección con «/» al final, que coincide con ese patrón; si no coincidiera, Supabase usa el Site URL. Para probar en tu computadora agrega también `http://localhost:3000/**`; sin eso, el enlace del correo te lleva a la app publicada.
+4. En **Authentication → Emails → Templates → Reset Password** pega el asunto y el cuerpo en español (deja `{{ .ConfirmationURL }}` tal cual: Supabase pone ahí el enlace):
+
+   ```
+   Asunto: Restablece tu contraseña · Organizador de tareas
+   ```
+
+   ```html
+   <h2>Restablece tu contraseña</h2>
+   <p>Recibimos una solicitud para cambiar la contraseña de tu cuenta en Organizador de tareas.</p>
+   <p><a href="{{ .ConfirmationURL }}">Elegir una contraseña nueva</a></p>
+   <p>Si tú no lo pediste, ignora este correo: tu contraseña no cambia. Si no lo ves en tu bandeja, revisa la carpeta de spam.</p>
+   ```
+
+5. Prueba: en **Authentication → Users**, «Send password recovery» sobre un usuario (una cuenta tuya), o «¿Olvidaste tu contraseña?» en la app. Si falla, el detalle está en los registros de Auth del panel (**Logs → Auth**): `535 … Username and Password not accepted` quiere decir que Google rechazó el usuario o la contraseña de aplicación (revisa que no tenga espacios, que el *Username* sea el Gmail completo y que la contraseña se haya creado en esa cuenta).
 
 ### Instalar como app
 
 Con el servidor corriendo, en Chrome o Edge aparece la opción **Instalar** en la barra de direcciones. En el celular solo funciona con `localhost` en la misma computadora; para instalarla en el teléfono hará falta publicarla en un servidor con HTTPS.
-
-## Cambiar los colores
-
-Los colores están en las variables al inicio de `client/css/styles.css`. El tema claro/oscuro cambia solo según el dispositivo y el acento es morado (`--accent`).
 
 ## Pruebas automáticas
 
@@ -82,12 +100,16 @@ cd server
 npm test
 ```
 
-Corre las 21 pruebas de Node de `server/test/` (unas 1,400 comprobaciones, unos 7 segundos). No necesitan `npm install`, base de datos, internet ni navegador: Express, dotenv, cors y Supabase se simulan. Si algo falla, `npm test` termina en rojo y muestra las líneas `FALLA …` de la prueba que falló. Con `VERBOSE=1` (en PowerShell: `$env:VERBOSE=1; npm test`) muestran también las que pasan. Una sola prueba: `node --test test/nombre.test.mjs`.
+Corre las 22 pruebas de Node de `server/test/` (unas 1,450 comprobaciones, unos 7 segundos). No necesitan `npm install`, base de datos, internet ni navegador: Express, dotenv, cors y Supabase se simulan. Si algo falla, `npm test` termina en rojo y muestra las líneas `FALLA …` de la prueba que falló. Con `VERBOSE=1` (en PowerShell: `$env:VERBOSE=1; npm test`) muestran también las que pasan. Una sola prueba: `node --test test/nombre.test.mjs`.
 
-- **Qué comprueban:** las reglas del servidor, del modo sin cuenta y de la base de datos dicen lo mismo (las pruebas de paridad leen `db/schema.sql`, `db/seed.sql` y el código), el token y los topes, las cabeceras de seguridad y Turnstile, el verificador, los códigos QR y el service worker.
+- **Qué comprueban:** las reglas del servidor, del modo sin cuenta y de la base de datos dicen lo mismo (las pruebas de paridad leen `db/schema.sql`, `db/seed.sql` y el código), el token y los topes, las cabeceras de seguridad y Turnstile, el verificador, los códigos QR, el service worker y la recuperación de contraseña.
 - **`server/test/fixtures/`:** copias de las migraciones SQL de las fases 6, 7, 8, 9A y 9D (y dos trozos del schema de antes de la 9D) para comprobar que cada migración coincide con su bloque de `db/schema.sql`. No se ejecutan en ninguna base de datos.
 - **GitHub Actions:** `.github/workflows/test.yml` corre `npm test` con Node 22 en cada push a `main` y en cada pull request. Avisa, pero **no frena** el despliegue de Render, salvo que en Render pongas Auto-Deploy en «After CI Checks Pass».
 - **Lo que no cubren:** no hablan con Supabase real ni con un navegador, y solo se probaron con Node 22 (el `engines` del servidor dice 20 o más). Las pruebas de navegador (Playwright) y de base de datos (PostgreSQL real) no están en el repositorio.
+
+## Cambiar los colores
+
+Los colores están en las variables al inicio de `client/css/styles.css`. El tema claro/oscuro cambia solo según el dispositivo y el acento es morado (`--accent`).
 
 ## API
 
@@ -179,7 +201,10 @@ Notas:
 
 - **Menú de navegación:** en la barra superior del inicio, del detalle de una tarea y del perfil hay un botón «Menú» que abre una lista con las pantallas de la app (Inicio, Amigos y Perfil) y «Salir» (`client/js/nav.js`). `createNavMenu({ label, icon, extraItems })` permite cambiar el texto del botón y poner acciones propias de la pantalla arriba de la lista (así lo usa «Configuración de amigos»). Sin cuenta no aparece «Amigos» y hay una pantalla más, «Datos del dispositivo», y la última acción dice «Iniciar sesión o crear cuenta» en lugar de «Salir». Las entradas están en `NAV_ITEMS` (`{ label, href }`): al crear una pantalla nueva, agrega una línea ahí. «Salir» es una acción, así que siempre va al final. En el detalle de una tarea, «Salir» primero guarda lo pendiente; si no se puede guardar, no cierra la sesión y avisa. El menú se cierra con Escape, tocando fuera o con Tab, y se recorre con las flechas, Inicio y Fin. La entrada de la pantalla donde estás se marca como actual.
 - **Mensajes de error:** todo texto de error que ve la persona sale de `client/js/errors.js` y `client/js/auth.js`, en español y sin pistas para programadores. Sin conexión: «No se pudo conectar con el servidor…». Las respuestas de la API se traducen por estado (`apiErrorMessage`): los errores 4xx muestran el mensaje en español que manda el servidor; `429`, `502/503/504` y el resto de los `5xx` tienen su propio texto (el `503` de la sesión conserva el del servidor). Un error del código que no se reconoce no se muestra tal cual: sale «Ocurrió un error inesperado…» y el detalle queda en la consola del navegador. Los errores de Supabase Auth (que llegan en inglés) se traducen en `authErrorMessage`; al agregar un código nuevo, suma su texto en `AUTH_MESSAGES`.
-- **Contraseña:** en el inicio de sesión y el registro, el botón «Mostrar» / «Ocultar» junto al campo deja ver lo que se escribe; al cambiar entre «Iniciar sesión» y «Regístrate» vuelve a quedar oculta. Al registrarse pide mínimo 8 caracteres (el inicio de sesión no impone mínimo, para que las cuentas con 6 o 7 sigan entrando). Si el servidor tiene `TURNSTILE_SITE_KEY`, entre la contraseña y el botón aparece la casilla de Cloudflare Turnstile con su nota de privacidad (fase 9C).
+- **Contraseña:** en el inicio de sesión y el registro, el botón «Mostrar» / «Ocultar» junto al campo deja ver lo que se escribe; al cambiar entre «Iniciar sesión» y «Regístrate» vuelve a quedar oculta. Al registrarse pide mínimo 8 caracteres (el inicio de sesión no impone mínimo, para que las cuentas con 6 o 7 sigan entrando). Si el servidor tiene `TURNSTILE_SITE_KEY`, entre la contraseña y el botón aparece la casilla de Cloudflare Turnstile con su nota de privacidad (fase 9C). El botón «Mostrar» / «Ocultar» es un componente compartido (`client/js/views/passwordField.js`) que usan el acceso y «Contraseña nueva».
+- **Recuperar contraseña (fase 10):** en «Iniciar sesión» (no en el registro) hay un enlace «¿Olvidaste tu contraseña?» que abre la misma pantalla con solo el correo (el que ya habías escrito pasa solo) y la casilla de Turnstile si está activada. «Enviar enlace» llama a `resetPasswordForEmail` con `redirectTo` = la dirección de la app con «/» al final y el token del CAPTCHA; la pantalla dice «Revisa tu correo… Vale 1 hora… revisa también la carpeta de spam», y lo dice igual exista o no la cuenta. El enlace del correo abre la app con una sesión de recuperación en la dirección (`#access_token=…&type=recovery`): `auth.js` la anota **antes** de crear el cliente de Supabase (`isRecovering()`), `main.js` muestra «Contraseña nueva» en lugar de la app (`client/js/views/newPasswordView.js`: mínimo 8, `updateUser`, con «Mostrar») y quita el token de la dirección. «Cancelar y salir» cierra la sesión que abrió el enlace. Si el enlace venció o ya se usó (pasa también cuando un antivirus o un lector de correo lo abre antes), el acceso muestra el aviso «El enlace del correo venció o ya se usó. Pide uno nuevo…». El evento `PASSWORD_RECOVERY` de Supabase sirve de respaldo. Los errores nuevos de Supabase se traducen en `AUTH_MESSAGES` (`same_password`) y `authErrorMessage` (sesión vencida). Sin cuenta (modo local) no existe. **No cambia la base de datos, la API ni el servidor** (solo `client/`); `client/sw.js` no cambió.
+  - **Límites:** el enlace abre sesión: quien cierra la pestaña sin elegir contraseña queda dentro con la contraseña vieja sin cambiar. La detección por la dirección vale para el flujo por defecto de supabase-js (`#access_token=`); si algún día se activa `flowType: 'pkce'`, solo queda el respaldo del evento, que podría llegar antes de que `main.js` lo escuche. No se comprobó si cambiar la contraseña cierra las otras sesiones abiertas. El correo de Gmail puede ir a spam (en la prueba a mano, el primer correo llegó a spam).
+  - **Cómo está probado:** pruebas Node (`recovery10`: 43 comprobaciones; `auth.js` con un Supabase y una dirección simulados: el correo, `redirectTo` contra el patrón `/**`, la contraseña nueva, el enlace de recuperación, el de confirmar correo, el vencido, el evento, y que `main.js` y las pantallas lo usen) y de navegador (`fase10.py`: 47 comprobaciones con Supabase y Turnstile simulados, a 320, 390 oscuro y escritorio). 12 mutaciones del código (quitar la pantalla «Contraseña nueva», no apagar la recuperación sin sesión, el token en la dirección, no mandar el token del CAPTCHA, etc.): las 12 se detectan. **No se probó** el enlace real del correo con el Supabase real, con Gmail en otros proveedores ni en un celular real; el envío del correo sí se probó a mano (Supabase → Users → «Send password recovery»).
 - **Avisos:** al añadir una tarea y al completarla aparece un aviso (abajo en el celular, arriba a la derecha en computadora). Si la tarea completada te hace subir de rango, el aviso es uno solo con ambos mensajes. Al completar se lanza confeti (`client/js/confetti.js`), que se omite si el dispositivo tiene activado «reducir movimiento».
 - **Rangos:** al tocar tu rango en el inicio se abre una ventana con todos los rangos, el tuyo marcado y lo que falta para el siguiente (`client/js/ranksDialog.js`).
 - **Autoguardado en el detalle de la tarea:** no hay botón «Guardar cambios». El título y la descripción se guardan 0,8 s después de dejar de escribir; la fecha, el horario (Desde / Hasta), el estado, la técnica y la dificultad, al cambiarlos. Solo se envían los campos que cambiaron (la fecha límite y el horario viajan juntos). Si el horario no tiene sentido, el indicador explica el motivo y no se guarda hasta que se corrija. Un indicador muestra «Guardando…», «Guardado» o «Error al guardar» (con botón «Reintentar»); ante fallos de red o del servidor se reintenta dos veces (2 s y 5 s). Lo pendiente se guarda al salir de la pantalla o al ocultar la pestaña, y nunca se pierde lo escrito.
