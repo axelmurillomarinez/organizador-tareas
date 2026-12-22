@@ -2,7 +2,7 @@ import { HttpError, unwrap } from '../utils/errors.js';
 
 // Preferencias de la lista de tareas del usuario (columnas opcionales de profiles).
 // En la base, null significa «valor por defecto»; aquí siempre se devuelve un valor concreto.
-const VIEWS = ['list', 'difficulty'];
+const VIEWS = ['list', 'difficulty', 'kanban'];
 const ORDERS = ['desc', 'asc'];
 const FIELDS = 'task_view, difficulty_order';
 

@@ -364,6 +364,7 @@ const err = async (m, p, b) => { const e = await fail_(m, p, b); return e ? { st
   reset();
   ok('preferencias por defecto', same(await call('GET', '/preferences'), { task_view: 'list', difficulty_order: 'desc' }));
   ok('preferencias: parcial', same(await call('PATCH', '/preferences', { task_view: 'difficulty' }), { task_view: 'difficulty', difficulty_order: 'desc' }) && same(await call('PATCH', '/preferences', { difficulty_order: 'asc' }), { task_view: 'difficulty', difficulty_order: 'asc' }));
+  ok('preferencias: acepta la vista kanban y el mensaje la nombra', same(await call('PATCH', '/preferences', { task_view: 'kanban' }), { task_view: 'kanban', difficulty_order: 'asc' }) && same(await err('PATCH', '/preferences', { task_view: 'x' }), { status: 400, message: 'task_view debe ser uno de: list, difficulty, kanban' }));
   ok('preferencias: inválidas y vacías', (await err('PATCH', '/preferences', { task_view: 'x' })).status === 400 && same(await err('PATCH', '/preferences', {}), { status: 400, message: 'No se envió ningún campo para actualizar' }));
   ok('preferencias: mismos errores que el servidor', same(await err('PATCH', '/preferences', { difficulty_order: 'x' }), { status: 400, message: 'difficulty_order debe ser uno de: desc, asc' }));
   ok('perfil por defecto', same(await call('GET', '/profile'), { nickname: null, avatar: 'estrella' }));

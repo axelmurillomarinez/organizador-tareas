@@ -591,6 +591,9 @@ textarea {
   flex-wrap: wrap;
   gap: 8px;
 }
+.filters[hidden] {
+  display: none;
+}
 .filter {
   appearance: none;
   min-height: 40px;
@@ -761,6 +764,9 @@ textarea {
   background: var(--accent-soft);
   border: 2px solid transparent;
   border-radius: var(--radius);
+}
+.board-kanban .board-col {
+  flex: 1 0 200px;
 }
 .board-col.drop-target {
   border-color: var(--accent);

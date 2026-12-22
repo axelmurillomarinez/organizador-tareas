@@ -28,7 +28,8 @@ let p = await getPreferences(db, 'u'); ok('defaults: list/desc', p.task_view ===
 p = await updatePreferences(db, 'u', { task_view: 'difficulty' }); ok('PATCH vista', last.task_view === 'difficulty' && Object.keys(last).length === 1 && p.task_view === 'difficulty' && p.difficulty_order === 'desc');
 p = await updatePreferences(db, 'u', { difficulty_order: 'asc' }); ok('PATCH sentido', p.difficulty_order === 'asc' && p.task_view === 'difficulty');
 p = await updatePreferences(db, 'u', { task_view: 'list', difficulty_order: 'desc' }); ok('PATCH ambos', p.task_view === 'list' && p.difficulty_order === 'desc');
-await expect400('vista inválida', () => updatePreferences(db, 'u', { task_view: 'kanban' }), 'task_view');
+p = await updatePreferences(db, 'u', { task_view: 'kanban' }); ok('PATCH vista kanban', last.task_view === 'kanban' && Object.keys(last).length === 1 && p.task_view === 'kanban');
+await expect400('vista inválida', () => updatePreferences(db, 'u', { task_view: 'tablero' }), 'list, difficulty, kanban');
 await expect400('sentido inválido', () => updatePreferences(db, 'u', { difficulty_order: 'up' }), 'difficulty_order');
 await expect400('null no permitido', () => updatePreferences(db, 'u', { task_view: null }), 'task_view');
 await expect400('vacío', () => updatePreferences(db, 'u', {}), 'ningún campo');

@@ -57,13 +57,33 @@ create trigger on_auth_user_created
   for each row execute function public.handle_new_user();
 
 -- Preferencias de la lista de tareas (opcionales; null = valor por defecto de la app).
---   task_view        = 'list' (lista) o 'difficulty' (tablero por dificultad)
+--   task_view        = 'list' (lista), 'difficulty' (tablero por dificultad) o 'kanban' (tablero por estado)
 --   difficulty_order = 'desc' (de mayor a menor) o 'asc' (de menor a mayor)
 -- Es seguro correrlo en una base que ya tiene usuarios: las columnas son opcionales.
 alter table public.profiles
-  add column if not exists task_view text check (task_view in ('list', 'difficulty'));
+  add column if not exists task_view text check (task_view in ('list', 'difficulty', 'kanban'));
 alter table public.profiles
   add column if not exists difficulty_order text check (difficulty_order in ('desc', 'asc'));
+
+-- Vista Kanban: en una base que ya tenía task_view, la línea de arriba no cambia nada (la columna ya existe),
+-- así que se reemplaza su restricción por una que también acepte 'kanban'. Solo amplía lo permitido: no cambia
+-- ningún dato (las filas que hay, 'list', 'difficulty' o vacío, cumplen la regla nueva) y se puede correr más de
+-- una vez. Busca la restricción por su contenido, no por su nombre.
+do $$
+declare
+  v_name text;
+begin
+  for v_name in
+    select conname from pg_constraint
+    where conrelid = 'public.profiles'::regclass and contype = 'c'
+      and pg_get_constraintdef(oid) like '%task_view%'
+  loop
+    execute format('alter table public.profiles drop constraint %I', v_name);
+  end loop;
+  alter table public.profiles
+    add constraint profiles_task_view_check check (task_view in ('list', 'difficulty', 'kanban'));
+end;
+$$;
 
 -- ---------------------------------------------------------------------
 -- Perfil público: apodo y avatar

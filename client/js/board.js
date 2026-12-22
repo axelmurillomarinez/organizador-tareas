@@ -1,4 +1,5 @@
-// Tablero por dificultad: una columna por nivel; las tarjetas se arrastran de una columna a otra.
+// Tablero: una columna por valor; las tarjetas se arrastran de una columna a otra. Sirve para el tablero
+// por dificultad (el de siempre) y para el Kanban por estado: cada uno dice cuáles son sus columnas.
 // El arrastre usa eventos de puntero, así funciona igual con ratón, lápiz y dedo.
 import { h, DIFFICULTY_LEVELS, difficultyLabel } from './ui.js';
 
@@ -16,12 +17,30 @@ export function columnLevels(order) {
   return order === 'asc' ? [null, ...DIFFICULTY_LEVELS] : [...DIFFICULTY_LEVELS].reverse().concat(null);
 }
 
-const levelOf = (task) => task.difficulty ?? null;
+// Por dificultad: la clave de cada columna es el nivel (1 a 5, o null = «Sin dificultad»).
+export const DIFFICULTY_BOARD = {
+  label: 'Tablero por dificultad',
+  columns: columnLevels, // recibe el sentido: 'desc' o 'asc'
+  keyOf: (task) => task.difficulty ?? null,
+  title: difficultyLabel,
+};
 
-// renderCard(task) devuelve el <li class="task"> de la tarea; onMove(task, level) se llama al
-// soltar una tarjeta en otra columna (level = número del 1 al 5, o null para «Sin dificultad»).
-export function createBoard({ renderCard, onMove }) {
-  const el = h('div', { class: 'board', role: 'group', 'aria-label': 'Tablero por dificultad' });
+// Kanban: la clave de cada columna es el estado de la tarea.
+const KANBAN_TITLES = { pending: 'Por hacer', in_progress: 'En progreso', completed: 'Hecho' };
+export const KANBAN_BOARD = {
+  label: 'Tablero Kanban',
+  cls: 'board-kanban', // tres columnas: se reparten el ancho para verse juntas en pantallas grandes
+  columns: () => Object.keys(KANBAN_TITLES),
+  keyOf: (task) => task.status,
+  title: (key) => KANBAN_TITLES[key],
+};
+
+// renderCard(task) devuelve el <li class="task"> de la tarea; onMove(task, clave) se llama al soltar una
+// tarjeta en otra columna (clave = nivel 1 a 5 o null en dificultad; el estado en Kanban).
+export function createBoard({ renderCard, onMove, kind = DIFFICULTY_BOARD }) {
+  const { keyOf, title } = kind;
+  const el = h('div', { class: kind.cls ? `board ${kind.cls}` : 'board', role: 'group', 'aria-label': kind.label });
+  let keys = []; // claves de las columnas dibujadas; data-level las guarda como texto
   const taskOfCard = new WeakMap();
   let drag = null;
   let justDragged = false;
@@ -34,15 +53,15 @@ export function createBoard({ renderCard, onMove }) {
     return li;
   }
 
-  function column(level, tasks) {
+  function column(key, tasks) {
     const count = `${tasks.length} ${tasks.length === 1 ? 'tarea' : 'tareas'}`;
     return h(
       'section',
-      { class: 'board-col', 'data-level': level ?? 'none', 'aria-label': `${difficultyLabel(level)}: ${count}` },
+      { class: 'board-col', 'data-level': key ?? 'none', 'aria-label': `${title(key)}: ${count}` },
       h(
         'header',
         { class: 'board-col-head' },
-        h('h3', {}, difficultyLabel(level)),
+        h('h3', {}, title(key)),
         h('span', { class: 'chip', 'aria-hidden': 'true' }, String(tasks.length)),
       ),
       tasks.length === 0
@@ -55,11 +74,12 @@ export function createBoard({ renderCard, onMove }) {
   // conserva el orden de `tasks` (la más reciente primero).
   function update(tasks, order) {
     const scrollLeft = el.scrollLeft;
+    keys = kind.columns(order);
     el.replaceChildren(
-      ...columnLevels(order).map((level) =>
+      ...keys.map((key) =>
         column(
-          level,
-          tasks.filter((task) => levelOf(task) === level),
+          key,
+          tasks.filter((task) => keyOf(task) === key),
         ),
       ),
     );
@@ -135,9 +155,8 @@ export function createBoard({ renderCard, onMove }) {
     setTimeout(() => (justDragged = false), CLICK_GUARD_MS);
 
     if (drop && d.overCol) {
-      const raw = d.overCol.dataset.level;
-      const level = raw === 'none' ? null : Number(raw);
-      if (level !== levelOf(d.task)) onMove(d.task, level);
+      const key = keys.find((k) => String(k ?? 'none') === d.overCol.dataset.level);
+      if (key !== undefined && key !== keyOf(d.task)) onMove(d.task, key);
     }
   }
 

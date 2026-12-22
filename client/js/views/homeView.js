@@ -3,7 +3,7 @@ import { getTechniques } from '../techniques.js';
 import { h, toast, celebrateCompletion, formatDeadline, isOverdue, scheduleFields, buildSchedule } from '../ui.js';
 import { openRanksDialog } from '../ranksDialog.js';
 import { askVerification } from '../verifyDialog.js';
-import { createBoard } from '../board.js';
+import { createBoard, KANBAN_BOARD } from '../board.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
 import { createNavMenu } from '../nav.js';
 import { stopFocusIf } from '../focus.js';
@@ -21,6 +21,7 @@ const FILTERS = [
 const VIEWS = [
   ['list', 'Lista'],
   ['difficulty', 'Por dificultad'],
+  ['kanban', 'Kanban'],
 ];
 const DEFAULT_PREFERENCES = { task_view: 'list', difficulty_order: 'desc' };
 
@@ -47,7 +48,7 @@ export async function buildHome() {
   let progress = initialProgress;
   let tasks = initialTasks;
   let filter = 'all';
-  let view = preferences.task_view; // 'list' | 'difficulty' (se recuerda en la cuenta)
+  let view = preferences.task_view; // 'list' | 'difficulty' | 'kanban' (se recuerda en la cuenta)
   let order = preferences.difficulty_order; // 'desc' (mayor a menor) | 'asc' (se recuerda en la cuenta)
 
   const progressEl = h('section', { class: 'card stack', 'aria-label': 'Tu progreso' });
@@ -145,7 +146,8 @@ export async function buildHome() {
   }
 
   async function loadTasks() {
-    tasks = await api.get(filter === 'all' ? '/tasks' : `/tasks?status=${filter}`);
+    // El Kanban ya separa por estado, así que siempre trae todas las tareas
+    tasks = await api.get(view === 'kanban' || filter === 'all' ? '/tasks' : `/tasks?status=${filter}`);
   }
 
   async function setFilter(value) {
@@ -227,48 +229,73 @@ export async function buildHome() {
 
   function renderList() {
     if (tasks.length === 0) {
-      listEl.replaceChildren(h('p', { class: 'empty muted' }, EMPTY_MESSAGES[filter]));
-    } else if (view === 'difficulty') {
-      board.update(tasks, order);
-      if (board.el.parentNode !== listEl) listEl.replaceChildren(board.el);
+      listEl.replaceChildren(h('p', { class: 'empty muted' }, EMPTY_MESSAGES[view === 'kanban' ? 'all' : filter]));
+    } else if (view === 'difficulty' || view === 'kanban') {
+      const active = view === 'kanban' ? kanban : board;
+      active.update(tasks, order);
+      if (active.el.parentNode !== listEl) listEl.replaceChildren(active.el);
     } else {
       listEl.replaceChildren(h('ul', { class: 'tasks' }, ...tasks.map(taskItem)));
     }
   }
 
-  // ---------- Dificultad: tablero, cambio de nivel y preferencias ----------
-  const board = createBoard({ renderCard: taskItem, onMove: setDifficulty });
+  // ---------- Tableros: arrastrar cambia la dificultad (o el estado) y se guardan las preferencias ----------
+  const board = createBoard({ renderCard: taskItem, onMove: (task, level) => saveField(task, 'difficulty', level) });
+  const kanban = createBoard({ renderCard: taskItem, onMove: setStatus, kind: KANBAN_BOARD });
 
-  // Último nivel pedido por tarea y cola de guardado por tarea (los cambios llegan en orden)
+  // Último valor pedido por tarea y campo, y cola de guardado por tarea (los cambios llegan en orden)
   const wanted = new Map();
   const queues = new Map();
 
-  function showDifficulty(id, level) {
+  function showField(id, field, value) {
     const current = tasks.find((task) => task.id === id);
-    if (!current || current.difficulty === level) return;
-    current.difficulty = level;
+    if (!current || current[field] === value) return;
+    current[field] = value;
     renderList();
   }
 
   // Al soltar una tarjeta en otra columna: se ve al instante y se guarda; si falla, vuelve.
-  async function setDifficulty(task, level) {
-    const previous = task.difficulty ?? null;
-    wanted.set(task.id, level);
-    showDifficulty(task.id, level);
+  // Devuelve true si se guardó.
+  async function saveField(task, field, value) {
+    const previous = task[field] ?? null;
+    const key = `${task.id}:${field}`;
+    wanted.set(key, value);
+    showField(task.id, field, value);
 
     const run = (queues.get(task.id) ?? Promise.resolve()).then(() =>
-      api.patch(`/tasks/${task.id}`, { difficulty: level }),
+      api.patch(`/tasks/${task.id}`, { [field]: value }),
     );
     queues.set(task.id, run.catch(() => {}));
     try {
       await run;
-      if (wanted.get(task.id) === level) showDifficulty(task.id, level); // por si la lista se recargó
+      if (wanted.get(key) === value) showField(task.id, field, value); // por si la lista se recargó
+      return true;
     } catch (error) {
-      if (wanted.get(task.id) === level) showDifficulty(task.id, previous);
+      if (wanted.get(key) === value) showField(task.id, field, previous);
       toast(error.message, 'error');
+      return false;
     } finally {
-      if (wanted.get(task.id) === level) wanted.delete(task.id);
+      if (wanted.get(key) === value) wanted.delete(key);
     }
+  }
+
+  // Kanban: «Hecho» pasa por el mismo verificador y «Finalizar» que el botón ✓; salir de «Hecho» pregunta,
+  // porque reabrir quita la marca de verificada y baja el conteo del rango.
+  async function setStatus(task, status) {
+    if (status === 'completed') return complete(task);
+    const reopening = task.status === 'completed';
+    if (reopening && !confirm('¿Reabrir esta tarea? Perderá la marca de verificada y bajará tu conteo de tareas completadas.')) {
+      return renderList();
+    }
+    if (!(await saveField(task, 'status', status)) || !reopening) return;
+    try {
+      progress = await api.get('/progress');
+      renderProgress();
+      friendsCard?.refresh();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+    renderList();
   }
 
   // La vista y el sentido se guardan en la cuenta, en segundo plano y en orden
@@ -294,6 +321,7 @@ export async function buildHome() {
   function renderViewBar() {
     viewButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(view === VIEWS[i][0])));
     orderButton.hidden = view !== 'difficulty';
+    filtersEl.hidden = view === 'kanban'; // las columnas ya separan por estado
     orderButton.textContent = order === 'desc' ? 'Mayor → menor' : 'Menor → mayor';
     orderButton.setAttribute(
       'aria-label',
@@ -301,12 +329,21 @@ export async function buildHome() {
     );
   }
 
-  function setView(value) {
+  async function setView(value) {
     if (value === view) return;
+    const crossing = (value === 'kanban') !== (view === 'kanban');
     view = value;
     renderViewBar();
-    renderList();
     savePreference({ task_view: view });
+    // Entrar o salir del Kanban cambia qué tareas hay que traer (todas, o las del filtro activo)
+    if (crossing && filter !== 'all') {
+      try {
+        await loadTasks();
+      } catch (error) {
+        toast(error.message, 'error');
+      }
+    }
+    if (view === value) renderList();
   }
 
   function toggleOrder() {
@@ -450,6 +487,7 @@ export async function buildHome() {
     cleanup: () => {
       nav.destroy();
       board.destroy();
+      kanban.destroy();
       closeGuidePanel();
     },
   };

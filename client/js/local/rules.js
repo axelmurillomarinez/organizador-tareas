@@ -283,7 +283,7 @@ export function requireText(value, field) {
 }
 
 // ---------- Preferencias de la lista ----------
-export const VIEWS = ['list', 'difficulty'];
+export const VIEWS = ['list', 'difficulty', 'kanban'];
 export const ORDERS = ['desc', 'asc'];
 
 export function parsePreferencesInput(body) {
