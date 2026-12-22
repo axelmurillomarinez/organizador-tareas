@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { userMessage } from '../errors.js';
-import { h, toast } from '../ui.js';
+import { downloadJson, h, todayStamp, toast } from '../ui.js';
 import { createNavMenu } from '../nav.js';
 import { AVATARS, avatarEmoji, avatarLabel } from '../avatars.js';
 import { LOCAL_MODE } from '../local/mode.js';
@@ -129,6 +129,24 @@ export async function buildProfile() {
     await signOut();
   }
 
+  // Descargar mis datos: el servidor arma el archivo y aquí solo se baja. No pide contraseña (con la sesión
+  // abierta ya se ven las tareas); el archivo solo suma el correo de la persona.
+  async function onExport(event) {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = 'Preparando…';
+    try {
+      const data = await api.get('/account/export');
+      downloadJson(JSON.stringify(data, null, 2), `organizador-mis-datos-${todayStamp()}.json`);
+      toast('Tus datos se descargaron', 'success');
+    } catch (err) {
+      toast(userMessage(err), 'error');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Descargar mis datos';
+    }
+  }
+
   const privacy = LOCAL_MODE
     ? null
     : h(
@@ -137,6 +155,7 @@ export async function buildProfile() {
         h('h2', {}, 'Privacidad y datos'),
         h('p', { class: 'muted small' }, 'Si activas el modo online, tus amigos solo ven tu apodo, avatar y rango. Nunca tu correo ni tus tareas.'),
         h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: openNoticeDialog }, 'Leer el aviso de privacidad'),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: onExport }, 'Descargar mis datos'),
         h('button', { type: 'button', class: 'btn btn-danger btn-block', onclick: onDeleteAccount }, 'Borrar mi cuenta y mis datos'),
       );
 

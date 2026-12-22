@@ -1,4 +1,4 @@
-import { h, toast } from '../ui.js';
+import { downloadJson, h, todayStamp, toast } from '../ui.js';
 import { FriendlyError, userMessage } from '../errors.js';
 import { createNavMenu } from '../nav.js';
 import { stopFocus } from '../focus.js';
@@ -8,22 +8,6 @@ import { MAX_BACKUP_BYTES, countsOf, exportBackup, parseBackup, readData, readRa
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const describe = (c) =>
   `${plural(c.tasks, 'tarea', 'tareas')}, ${plural(c.notes, 'nota', 'notas')}, ${plural(c.cards, 'tarjeta', 'tarjetas')} y ${plural(c.sessions, 'sesión de Pomodoro', 'sesiones de Pomodoro')}`;
-
-const pad = (n) => String(n).padStart(2, '0');
-function todayStamp() {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-// Descarga un texto como archivo
-function download(text, filename) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  const link = h('a', { href: url, download: filename });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 // Pantalla de datos del modo sin cuenta: qué se guarda y dónde, copia de seguridad (exportar e
 // importar) y borrar todo. Funciona aunque los datos guardados estén dañados (para poder borrarlos).
@@ -50,7 +34,7 @@ export async function buildDevice() {
   // ---------- Acciones ----------
   function onExport() {
     try {
-      download(exportBackup(), `organizador-copia-${todayStamp()}.json`);
+      downloadJson(exportBackup(), `organizador-copia-${todayStamp()}.json`);
       toast('Copia descargada', 'success');
     } catch (error) {
       toast(userMessage(error), 'error');
@@ -62,7 +46,7 @@ export async function buildDevice() {
     try {
       const raw = readRaw();
       if (raw === null) return;
-      download(raw, `organizador-datos-sin-revisar-${todayStamp()}.json`);
+      downloadJson(raw, `organizador-datos-sin-revisar-${todayStamp()}.json`);
     } catch (error) {
       toast(userMessage(error), 'error');
     }

@@ -216,7 +216,7 @@ async function hit(router, method, path, { params = {}, body, db, headers = {} }
   const exposed = onlineRouter.routes.map((r) => `${r.method} ${r.path}`).sort();
   const expected = ['GET /ranking', 'PUT /ranking/visibility', 'DELETE /blocks/:id', 'DELETE /friendships/:id', 'DELETE /invite', 'POST /friendships/:id/report', 'POST /invite', 'POST /invite/accept', 'POST /invite/preview', 'GET /', 'GET /blocks', 'GET /friends', 'GET /requests', 'POST /code', 'POST /disable', 'POST /enable', 'POST /friendships/:id/block', 'POST /requests', 'POST /requests/:id/accept'].sort();
   ok('rutas de /api/online: exactamente las previstas', JSON.stringify(exposed) === JSON.stringify(expected), JSON.stringify(exposed));
-  ok('rutas de /api/account: solo POST /delete', JSON.stringify(accountRouter.routes.map((r) => `${r.method} ${r.path}`)) === '["POST /delete"]');
+  ok('rutas de /api/account: solo POST /delete y GET /export', JSON.stringify(accountRouter.routes.map((r) => `${r.method} ${r.path}`)) === '["POST /delete","GET /export"]');
   const used = indexRouter.routes.filter((r) => r.method === 'USE').map((r) => r.args[0]);
   ok('/online y /account cuelgan de /api (después de requireAuth)', used.includes('/online') && used.includes('/account'));
   const order = indexRouter.routes.map((r) => (r.method === 'USE' ? (typeof r.args[0] === 'string' ? r.args[0] : 'requireAuth') : `${r.method} ${r.path}`));

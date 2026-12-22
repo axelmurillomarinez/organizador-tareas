@@ -163,6 +163,7 @@ export function askDeleteAccount({ onConfirm }) {
           h('li', {}, 'tus amistades, solicitudes y bloqueos.'),
         ),
         h('p', {}, h('strong', {}, 'No se puede deshacer.')),
+        h('p', { class: 'muted small' }, 'Si quieres conservar algo, cierra esta ventana y toca «Descargar mis datos» en esta misma pantalla antes de borrar.'),
         h('div', { class: 'field' }, h('label', { for: 'delete-password' }, 'Tu contraseña'), h('div', { class: 'password-field' }, password, toggle)),
         h(
           'div',
