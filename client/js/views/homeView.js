@@ -421,7 +421,7 @@ export async function buildHome() {
   const nav = createNavMenu();
   const el = h(
     'div',
-    { class: 'view' },
+    { class: 'view view-home' },
     h(
       'header',
       { class: 'topbar' },

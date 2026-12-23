@@ -1,17 +1,33 @@
-// Menú de navegación de la barra superior (botón «Menú» con una lista desplegable).
+// Menú «Configuración» de la barra superior (botón con una lista desplegable): primero los ajustes, que son
+// acciones (amigos, reportar un error, apariencia, accesibilidad), y debajo las pantallas de la app y «Salir».
 import { h } from './ui.js';
 import { signOut } from './auth.js';
 import { LOCAL_MODE, leaveLocalMode } from './local/mode.js';
+import { reportFriend, blockFriend, openBlocked } from './friendTools.js';
+import { openErrorReport } from './errorReport.js';
+import { openAccessibility, openAppearance } from './accessibility.js';
 
 // Entradas del menú. Para agregar una pantalla nueva, suma una línea aquí: { label, href }.
 // «Salir» no está en la lista porque es una acción, no una pantalla: siempre va al final.
 // Sin cuenta hay una entrada más (copias de seguridad) y la última acción lleva a iniciar sesión.
 export const NAV_ITEMS = [
   { label: 'Inicio', href: '#/' },
-  // Los amigos necesitan cuenta: sin ella no hay servidor
-  ...(LOCAL_MODE ? [] : [{ label: 'Amigos', href: '#/friends' }]),
   { label: 'Perfil', href: '#/profile' },
   ...(LOCAL_MODE ? [{ label: 'Datos del dispositivo', href: '#/device' }] : []),
+];
+// Ajustes: acciones que salen arriba, { label, onclick }. Amigos y «Reportar un error» necesitan cuenta (sin ella
+// no hay servidor): sin cuenta solo quedan Apariencia y Accesibilidad, que se guardan en el dispositivo.
+export const SETTINGS_ITEMS = [
+  ...(LOCAL_MODE
+    ? []
+    : [
+        { label: 'Reportar a un amigo', onclick: reportFriend },
+        { label: 'Bloquear a un amigo', onclick: blockFriend },
+        { label: 'Personas bloqueadas', onclick: openBlocked },
+        { label: 'Reportar un error', onclick: openErrorReport },
+      ]),
+  { label: 'Apariencia', onclick: openAppearance },
+  { label: 'Accesibilidad', onclick: openAccessibility },
 ];
 const EXIT_LABEL = LOCAL_MODE ? 'Iniciar sesión o crear cuenta' : 'Salir';
 
@@ -20,9 +36,7 @@ let menuCount = 0; // para dar un id distinto a cada menú
 // beforeSignOut (opcional): función que se espera antes de cerrar la sesión. Si devuelve false,
 // no se sale (por ejemplo, porque la pantalla tiene cambios sin guardar).
 // Devuelve { el, destroy }: destroy se llama al salir de la pantalla.
-// label e icon cambian el texto del botón (por ejemplo, «Configuración de amigos»). extraItems son
-// acciones propias de la pantalla, { label, onclick }: salen primero y, debajo, las entradas de siempre.
-export function createNavMenu({ beforeSignOut, label: buttonLabel = 'Menú', icon = '☰', extraItems = [] } = {}) {
+export function createNavMenu({ beforeSignOut } = {}) {
   const listId = `nav-list-${++menuCount}`;
   let isOpen = false;
 
@@ -30,7 +44,7 @@ export function createNavMenu({ beforeSignOut, label: buttonLabel = 'Menú', ico
     h('a', { class: 'nav-item', role: 'menuitem', href, onclick: () => close(true) }, label),
   );
   const exitButton = h('button', { type: 'button', class: 'nav-item', role: 'menuitem', onclick: onExit }, EXIT_LABEL);
-  const extras = extraItems.map(({ label, onclick }) =>
+  const extras = SETTINGS_ITEMS.map(({ label, onclick }) =>
     h(
       'button',
       {
@@ -51,7 +65,7 @@ export function createNavMenu({ beforeSignOut, label: buttonLabel = 'Menú', ico
     'div',
     { class: 'nav-list', role: 'menu', id: listId, hidden: true },
     ...extras,
-    extras.length > 0 && h('hr', { class: 'nav-sep', role: 'separator' }),
+    h('hr', { class: 'nav-sep', role: 'separator' }),
     ...links,
     exitButton,
   );
@@ -65,8 +79,8 @@ export function createNavMenu({ beforeSignOut, label: buttonLabel = 'Menú', ico
       'aria-controls': listId,
       onclick: () => (isOpen ? close(true) : open()),
     },
-    h('span', { 'aria-hidden': 'true' }, icon),
-    buttonLabel,
+    h('span', { 'aria-hidden': 'true' }, '⚙'),
+    'Configuración',
   );
   const el = h('div', { class: 'nav-menu' }, button, list);
 
@@ -77,7 +91,6 @@ export function createNavMenu({ beforeSignOut, label: buttonLabel = 'Menú', ico
     const here = location.hash || '#/';
     links.forEach((link, i) => {
       const href = NAV_ITEMS[i].href;
-      // «#/friends/groups» también cuenta como la pantalla Amigos
       if (here === href || (href !== '#/' && here.startsWith(`${href}/`))) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     });
