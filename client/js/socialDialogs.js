@@ -116,7 +116,8 @@ export function openInviteDialog() {
         );
         body.replaceChildren(
           h('p', {}, 'Comparte tu enlace o muestra el código QR. Quien lo abra, inicie sesión (o cree su cuenta) y lo acepte será tu amigo al instante.'),
-          qr && h('div', { class: 'qr-box' }, qr),
+          // '' y no null: replaceChildren escribe el texto «null» si recibe null
+          qr ? h('div', { class: 'qr-box' }, qr) : '',
           h('div', { class: 'field' }, h('label', { for: 'invite-link' }, 'Tu enlace'), field),
           h(
             'div',

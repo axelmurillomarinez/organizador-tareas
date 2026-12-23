@@ -182,7 +182,8 @@ export async function buildProfile() {
       isTeacher
         ? h('p', { class: 'muted small' }, 'Crea tus clases en «Amigos», pestaña «Grupos». Cada clase tiene su código y su temario.')
         : h('p', { class: 'muted small' }, 'Si te dieron un código de maestro, actívalo para crear clases con su temario.'),
-      !isTeacher && h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: onBecomeTeacher }, 'Activar código de maestro'),
+      // '' y no false: replaceChildren escribe el texto «false» si recibe false
+      isTeacher ? '' : h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: onBecomeTeacher }, 'Activar código de maestro'),
     );
   }
   if (isTeacher !== null) renderTeacher();

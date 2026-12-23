@@ -4,22 +4,29 @@ let pass = 0, fail = 0;
 const eq = (label, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); ok ? pass++ : fail++; console.log(ok ? 'ok   ' : 'FALLA', `[${tz}]`, label, ok ? '' : `\n   obtuvo ${JSON.stringify(got)}\n   quería ${JSON.stringify(want)}`); };
 
 // --- buildSchedule: lo que se escribe → lo que se manda
-const w = buildSchedule('2026-12-01', '', '18:00').value;
+const w = buildSchedule('2026-12-01', '', '2026-12-01T18:00').value;
 eq('hora límite → end_at es instante ISO de las 18:00 locales', new Date(w.end_at).getTime(), new Date(2026, 11, 1, 18, 0).getTime());
 eq('hora límite → due_date intacta y start_at null', [w.due_date, w.start_at], ['2026-12-01', null]);
-const w2 = buildSchedule('2026-12-03', '2026-12-01T09:00', '18:30').value;
+const w2 = buildSchedule('2026-12-03', '2026-12-01T09:00', '2026-12-03T18:30').value;
 eq('varios días', [new Date(w2.start_at).getTime(), new Date(w2.end_at).getTime()], [new Date(2026,11,1,9,0).getTime(), new Date(2026,11,3,18,30).getTime()]);
 eq('solo fecha → sin horario', buildSchedule('2026-12-01', '', ''), { value: { due_date: '2026-12-01', start_at: null, end_at: null } });
 eq('sin fecha → todo null', buildSchedule('', '', ''), { value: { due_date: null, start_at: null, end_at: null } });
-eq('sin fecha con restos → todo null', buildSchedule('', '2026-12-01T09:00', '18:00'), { value: { due_date: null, start_at: null, end_at: null } });
+eq('sin fecha con restos → todo null', buildSchedule('', '2026-12-01T09:00', '2026-12-01T18:00'), { value: { due_date: null, start_at: null, end_at: null } });
 eq('Desde sin Hasta → error', Object.keys(buildSchedule('2026-12-01', '2026-12-01T09:00', '')), ['error']);
-eq('Desde después de Hasta → error', Object.keys(buildSchedule('2026-12-01', '2026-12-01T19:00', '18:00')), ['error']);
-eq('Desde = Hasta → error', Object.keys(buildSchedule('2026-12-01', '2026-12-01T18:00', '18:00')), ['error']);
-eq('Desde con segundos no rompe', Object.keys(buildSchedule('2026-12-01', '2026-12-01T09:00:30', '18:00')), ['value']);
+eq('Desde después de Hasta → error', Object.keys(buildSchedule('2026-12-01', '2026-12-01T19:00', '2026-12-01T18:00')), ['error']);
+eq('Desde = Hasta → error', Object.keys(buildSchedule('2026-12-01', '2026-12-01T18:00', '2026-12-01T18:00')), ['error']);
+eq('Desde con segundos no rompe', Object.keys(buildSchedule('2026-12-01', '2026-12-01T09:00:30', '2026-12-01T18:00')), ['value']);
+
+// --- «Hasta» con día y hora: su día es la fecha límite (nunca se contradicen)
+const w3 = buildSchedule('2026-12-01', '', '2026-12-05T20:15').value;
+eq('«Hasta» de otro día → due_date es el día de «Hasta»', [w3.due_date, new Date(w3.end_at).getTime()], ['2026-12-05', new Date(2026, 11, 5, 20, 15).getTime()]);
+const w4 = buildSchedule('2026-12-01', '2026-11-30T08:00', '2026-12-05T20:15').value;
+eq('«Desde» y «Hasta» de días distintos a la fecha límite', [w4.due_date, new Date(w4.start_at).getTime()], ['2026-12-05', new Date(2026, 10, 30, 8, 0).getTime()]);
+eq('«Hasta» de un día antes que «Desde» → error', Object.keys(buildSchedule('2026-12-01', '2026-12-03T09:00', '2026-12-02T18:00')), ['error']);
 
 // --- ida y vuelta: lo guardado se vuelve a mostrar igual (clave para el autoguardado)
 const saved = { due_date: '2026-12-03', start_at: w2.start_at.replace('Z', '+00:00'), end_at: w2.end_at.replace('Z', '+00:00') }; // PostgREST devuelve +00:00
-eq('ida y vuelta', scheduleFormValues(saved), { date: '2026-12-03', from: '2026-12-01T09:00', to: '18:30' });
+eq('ida y vuelta', scheduleFormValues(saved), { date: '2026-12-03', from: '2026-12-01T09:00', to: '2026-12-03T18:30' });
 eq('tarea vieja (solo fecha)', scheduleFormValues({ due_date: '2026-12-01', start_at: null, end_at: null }), { date: '2026-12-01', from: '', to: '' });
 eq('tarea sin fecha', scheduleFormValues({ due_date: null, start_at: null, end_at: null }), { date: '', from: '', to: '' });
 eq('ida y vuelta sin cambios → buildSchedule da lo mismo que se guardó',

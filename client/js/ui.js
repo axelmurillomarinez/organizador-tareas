@@ -104,12 +104,13 @@ export function scheduleFormValues(task) {
   return {
     date: dateValue(end),
     from: start ? `${dateValue(start)}T${timeValue(start)}` : '',
-    to: timeValue(end),
+    to: `${dateValue(end)}T${timeValue(end)}`,
   };
 }
 
 // Convierte lo escrito en el formulario a { due_date, start_at, end_at } para el servidor,
-// o devuelve { error } si el horario no tiene sentido.
+// o devuelve { error } si el horario no tiene sentido. from y to son 'AAAA-MM-DDTHH:MM'.
+// Con «Hasta», la fecha límite es el día de «Hasta» (así nunca se contradicen).
 export function buildSchedule(date, from, to) {
   const none = { due_date: null, start_at: null, end_at: null };
   if (!date) return { value: none };
@@ -117,19 +118,21 @@ export function buildSchedule(date, from, to) {
     if (from) return { error: 'Pon también «Hasta» para guardar el horario' };
     return { value: { ...none, due_date: date } };
   }
-  const end = localToIso(date, to);
-  if (!from) return { value: { due_date: date, start_at: null, end_at: end } };
+  const [endDate, endTime] = to.split('T');
+  const end = localToIso(endDate, endTime);
+  if (!from) return { value: { due_date: endDate, start_at: null, end_at: end } };
   const [fromDate, fromTime] = from.split('T');
   const start = localToIso(fromDate, fromTime);
   if (new Date(start) >= new Date(end)) return { error: '«Desde» debe ser antes de «Hasta»' };
-  return { value: { due_date: date, start_at: start, end_at: end } };
+  return { value: { due_date: endDate, start_at: start, end_at: end } };
 }
 
-// Campos «Desde» (fecha y hora) y «Hasta» (hora) del horario. Solo se ven mientras haya una
-// fecha límite elegida en dateInput. onChange se llama cuando el usuario cambia uno de los dos.
+// Campos «Desde» y «Hasta» del horario, los dos con día y hora. Solo se ven mientras haya una
+// fecha límite elegida en dateInput. El día de «Hasta» es la fecha límite: elegir uno mueve al otro.
+// onChange se llama cuando el usuario cambia cualquiera de los tres (ya con todo sincronizado).
 export function scheduleFields(dateInput, onChange = () => {}) {
   const from = h('input', { type: 'datetime-local', onchange: onChange });
-  const to = h('input', { type: 'time', onchange: onChange });
+  const to = h('input', { type: 'datetime-local' });
   const el = h(
     'div',
     { class: 'grid-2' },
@@ -145,8 +148,18 @@ export function scheduleFields(dateInput, onChange = () => {}) {
       to.value = '';
     }
   }
+  // Un solo oyente por campo, en este orden: primero se sincroniza y después se avisa (así quien
+  // guarda ve siempre fecha y «Hasta» de acuerdo)
   dateInput.addEventListener('input', sync);
-  dateInput.addEventListener('change', sync);
+  dateInput.addEventListener('change', () => {
+    if (dateInput.value && to.value) to.value = `${dateInput.value}${to.value.slice(10)}`; // misma hora, día nuevo
+    sync();
+    onChange();
+  });
+  to.addEventListener('change', () => {
+    if (to.value) dateInput.value = to.value.slice(0, 10);
+    onChange();
+  });
   sync();
 
   return { el, from, to, sync };

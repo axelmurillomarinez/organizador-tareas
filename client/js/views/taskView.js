@@ -68,7 +68,8 @@ export async function buildTask(id) {
   );
   // Fecha límite y horario (Desde / Hasta) se muestran en la zona horaria del dispositivo
   const shown = scheduleFormValues(task);
-  const due = h('input', { type: 'date', value: shown.date, onchange: () => flush() });
+  // El guardado de la fecha lo dispara scheduleFields (después de acomodar «Hasta»), no el propio campo
+  const due = h('input', { type: 'date', value: shown.date });
   const schedule = scheduleFields(due, () => flush());
   schedule.from.value = shown.from;
   schedule.to.value = shown.to;

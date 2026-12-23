@@ -76,7 +76,8 @@ export function buildFriendsCard({ getMine }) {
       ];
     }
 
-    el.replaceChildren(h('h2', {}, 'Amigos'), ...body);
+    // filter: replaceChildren escribe el texto «false» si recibe false (por ejemplo, de `cond && h(...)`)
+    el.replaceChildren(h('h2', {}, 'Amigos'), ...body.filter(Boolean));
   }
 
   async function load() {
