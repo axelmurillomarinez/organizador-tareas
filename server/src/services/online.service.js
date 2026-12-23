@@ -13,7 +13,7 @@ import { DEFAULT_AVATAR } from './profile.service.js';
 // client/js/privacyNotice.js (hay una prueba que lo comprueba) y, en la base, enable_online exige
 // al menos MIN_AGE años.
 export const MIN_AGE = 13;
-export const NOTICE_VERSION = 3;
+export const NOTICE_VERSION = 4;
 export const CONFIRM_WORD = 'BORRAR';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -62,6 +62,11 @@ const REASONS = {
   bad_teacher_code: [404, 'Ese código de maestro no es válido o ya se usó. Pídele uno nuevo a quien administra la app'],
   too_many_classes: [409, 'Ya creaste 10 clases (el máximo). Borra alguna para crear otra'],
   bad_syllabus: [400, 'El temario puede tener hasta 5000 caracteres'],
+  // Tareas de clase (fase 11B)
+  bad_title: [400, 'El título de la tarea debe tener entre 1 y 200 caracteres'],
+  bad_description: [400, 'La descripción de la tarea puede tener hasta 2000 caracteres'],
+  too_many_class_tasks: [409, 'Esta clase ya tiene 30 tareas (el máximo). Borra alguna para publicar otra'],
+  already_added: [409, 'Ya agregaste esa tarea a tus tareas'],
   // Borrar la cuenta (403 y no 401: un 401 cerraría la sesión; ni 429, que el cliente traduce a «espera unos segundos»)
   wrong_password: [403, 'La contraseña no es correcta'],
   too_many_password_attempts: [403, 'Escribiste mal la contraseña demasiadas veces. Espera 15 minutos e inténtalo de nuevo'],

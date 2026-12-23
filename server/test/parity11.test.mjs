@@ -13,7 +13,8 @@ const noComments = (t) => t.replace(/--.*$/gm, '');
 const schema = read('db/schema.sql');
 const HEADER = '-- Clases y maestros (fase 11A)';
 const start = schema.lastIndexOf('-- ----', schema.indexOf(HEADER));
-const block = schema.slice(start).trimEnd() + '\n';
+const end = schema.lastIndexOf('-- ----', schema.indexOf('-- Tareas de clase (fase 11B)')); // el bloque de la 11B va después
+const block = schema.slice(start, end).trimEnd() + '\n';
 const code = noComments(block);
 const migration = read('server/test/fixtures/migracion-fase-11a-clases.sql');
 const migCode = noComments(migration);
@@ -93,7 +94,6 @@ ok('el servidor no manda el temario de un grupo normal aunque la base lo enviara
 
 // ---- README
 ok('el README documenta las 4 rutas, new_teacher_code y que la clase se borra si el maestro se va', ['GET /api/groups/teacher', 'POST /api/groups/teacher', 'POST /api/groups/classes', 'PUT /api/groups/:id/syllabus', 'new_teacher_code', 'migracion-fase-11a-clases.sql'].every((t) => readme.includes(t)) && /se borra/.test(readme.slice(readme.indexOf('Clases y maestros'))));
-ok('el aviso de privacidad no cambió en 11A (la versión sigue siendo 3: el maestro no ve nada nuevo de los alumnos)', num(/export const NOTICE_VERSION = (\d+)/, onlineSvc) === 3 && num(/export const NOTICE_VERSION = (\d+)/, read('client/js/privacyNotice.js')) === 3);
 
 console.log(`\n${pass}/${pass + fail} comprobaciones correctas`);
 process.exit(fail ? 1 : 0);

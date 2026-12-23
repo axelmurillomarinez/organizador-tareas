@@ -322,15 +322,100 @@ const GROUP = '7e8f9a0b-2c3d-4e5f-9a0b-1c2d3e4f5a6b';
   ok('las rutas del maestro no llevan el código en la URL', !groupsRouter.routes.some((r) => /teacher/.test(r.path ?? '') && /:/.test(r.path)));
 }
 
+// ---------------------------------------------------------------- tareas de clase (fase 11B)
+const TASK_ID = '9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+{
+  const TASK = TASK_ID;
+  const row = (o = {}) => ({ id: TASK, title: 'Ejercicios 1 a 10', description: 'Del libro', due_date: '2027-01-15', created_at: '2026-12-20T10:00:00Z', added: false, added_count: 3, ...o });
+  const db = mockDb({ list_class_tasks: data({ ok: true, tasks: [row(), row({ id: 'x2', description: null, due_date: null, added_count: null, added: true, user_id: 'no debería salir' })] }) });
+  const r = await groupsSvc.listClassTasks(db, GROUP);
+  ok('tareas de clase: llama a list_class_tasks con el id de la clase', JSON.stringify(db.calls) === JSON.stringify([['list_class_tasks', { p_group_id: GROUP }]]), JSON.stringify(db.calls));
+  ok('tareas de clase: solo campos conocidos (nunca ids ni nombres de alumnos)', r.every((t) => JSON.stringify(Object.keys(t)) === '["id","title","description","due_date","created_at","added","added_count"]'), JSON.stringify(r));
+  ok('tareas de clase: added_count es número para el maestro y null para un alumno; sin descripción ni fecha → null', r[0].added_count === 3 && r[1].added_count === null && r[1].description === null && r[1].due_date === null && r[1].added === true, JSON.stringify(r));
+  ok('tareas de clase: sin tareas → lista vacía', (await groupsSvc.listClassTasks(mockDb({ list_class_tasks: data({ ok: true }) }), GROUP)).length === 0);
+  ok('tareas de clase: id inválido → 400 sin llamar a la base', (await outcome(() => groupsSvc.listClassTasks(mockDb({}), 'no-es-uuid'))).status === 400);
+  for (const [reason, status] of Object.entries({ not_found: 404, online_off: 409 })) {
+    const o = await outcome(() => groupsSvc.listClassTasks(mockDb({ list_class_tasks: data({ ok: false, reason }) }), GROUP));
+    ok(`tareas de clase: listar ${reason} → ${status}`, o.status === status, JSON.stringify(o));
+  }
+}
+{
+  const db = mockDb({ create_class_task: data({ ok: true, id: TASK_ID }) });
+  const r = await groupsSvc.createClassTask(db, GROUP, { title: ' Ejercicios ', description: 'Del libro', due_date: '2027-01-15' });
+  ok('publicar: devuelve el id', JSON.stringify(r) === JSON.stringify({ id: TASK_ID }), JSON.stringify(r));
+  ok('publicar: manda grupo, título tal cual (la base lo limpia), descripción y fecha', JSON.stringify(db.calls) === JSON.stringify([['create_class_task', { p_group_id: GROUP, p_title: ' Ejercicios ', p_description: 'Del libro', p_due_date: '2027-01-15' }]]), JSON.stringify(db.calls));
+  const db2 = mockDb({ create_class_task: data({ ok: true, id: GROUP }) });
+  await groupsSvc.createClassTask(db2, GROUP, { title: 'x' });
+  await groupsSvc.createClassTask(db2, GROUP, { title: 'x', description: null, due_date: null });
+  await groupsSvc.createClassTask(db2, GROUP, { title: 'x', due_date: '' });
+  ok('publicar: sin descripción ni fecha (o vacía) → manda null', db2.calls.every((c) => c[1].p_description === null && c[1].p_due_date === null) && db2.calls.length === 3, JSON.stringify(db2.calls));
+  const bad = [
+    ['sin título', { description: 'x' }], ['título nulo', { title: null }], ['título número', { title: 5 }], ['título vacío', { title: '' }], ['título en blanco', { title: '   ' }],
+    ['título enorme', { title: 'a'.repeat(401) }], ['descripción número', { title: 'x', description: 5 }], ['descripción enorme', { title: 'x', description: 'd'.repeat(4001) }],
+    ['fecha con otro formato', { title: 'x', due_date: '15/01/2027' }], ['fecha número', { title: 'x', due_date: 20270115 }], ['31 de febrero', { title: 'x', due_date: '2027-02-31' }],
+    ['mes 13', { title: 'x', due_date: '2027-13-01' }], ['fecha con hora', { title: 'x', due_date: '2027-01-15T10:00:00Z' }],
+  ];
+  for (const [label, body] of bad) {
+    const db3 = mockDb({});
+    const o = await outcome(() => groupsSvc.createClassTask(db3, GROUP, body));
+    ok(`publicar: ${label} → 400 sin llamar a la base`, o.status === 400 && db3.calls.length === 0, JSON.stringify(o));
+  }
+  ok('publicar: sin cuerpo → 400', (await outcome(() => groupsSvc.createClassTask(mockDb({}), GROUP, undefined))).status === 400);
+  ok('publicar: id de clase inválido → 400', (await outcome(() => groupsSvc.createClassTask(mockDb({}), 'no-es-uuid', { title: 'x' }))).status === 400);
+  ok('publicar: 2000 caracteres de descripción pasan al servidor (la base manda sobre el tope)', (await groupsSvc.createClassTask(mockDb({ create_class_task: data({ ok: true, id: GROUP }) }), GROUP, { title: 'x', description: 'd'.repeat(2000) })).id === GROUP);
+  const exp = { not_teacher: [403, /maestros/], not_found: [404, /No se encontr/], bad_title: [400, /200/], bad_description: [400, /2000/], too_many_class_tasks: [409, /30 tareas/] };
+  for (const [reason, [status, re]] of Object.entries(exp)) {
+    const o = await outcome(() => groupsSvc.createClassTask(mockDb({ create_class_task: data({ ok: false, reason }) }), GROUP, { title: 'x' }));
+    ok(`publicar: ${reason} → ${status}`, o.status === status && re.test(o.message), JSON.stringify(o));
+  }
+}
+{
+  const dbd = mockDb({ delete_class_task: data({ ok: true }) });
+  ok('borrar tarea de clase: llama a delete_class_task y responde ok', JSON.stringify(await groupsSvc.deleteClassTask(dbd, TASK_ID)) === '{"ok":true}' && JSON.stringify(dbd.calls) === JSON.stringify([['delete_class_task', { p_id: TASK_ID }]]));
+  ok('borrar tarea de clase: id inválido → 400', (await outcome(() => groupsSvc.deleteClassTask(mockDb({}), 'x'))).status === 400);
+  for (const [reason, status] of Object.entries({ not_teacher: 403, not_found: 404 })) {
+    const o = await outcome(() => groupsSvc.deleteClassTask(mockDb({ delete_class_task: data({ ok: false, reason }) }), TASK_ID));
+    ok(`borrar tarea de clase: ${reason} → ${status}`, o.status === status, JSON.stringify(o));
+  }
+  const dba = mockDb({ add_class_task: data({ ok: true, task_id: GROUP, user_id: 'no debería salir' }) });
+  const r = await groupsSvc.addClassTask(dba, TASK_ID);
+  ok('agregar a mis tareas: llama a add_class_task y devuelve solo el id de la tarea nueva', JSON.stringify(r) === JSON.stringify({ task_id: GROUP }) && JSON.stringify(dba.calls) === JSON.stringify([['add_class_task', { p_id: TASK_ID }]]), JSON.stringify([r, dba.calls]));
+  ok('agregar a mis tareas: id inválido → 400', (await outcome(() => groupsSvc.addClassTask(mockDb({}), 'x'))).status === 400);
+  for (const [reason, status, re] of [['already_added', 409, /Ya agregaste/], ['not_found', 404, /No se encontr/], ['online_off', 409, /modo online/]]) {
+    const o = await outcome(() => groupsSvc.addClassTask(mockDb({ add_class_task: data({ ok: false, reason }) }), TASK_ID));
+    ok(`agregar a mis tareas: ${reason} → ${status}`, o.status === status && re.test(o.message), JSON.stringify(o));
+  }
+  const cap = await outcome(() => groupsSvc.addClassTask(mockDb({ add_class_task: rpcError('54000', 'Llegaste al límite de 300 tareas abiertas. Completa o borra alguna para seguir.') }), TASK_ID));
+  ok('agregar a mis tareas: el tope de 300 tareas abiertas llega como 422 con su mensaje', cap.status === 422 && /300 tareas abiertas/.test(cap.message), JSON.stringify(cap));
+  ok('agregar a mis tareas: sesión inválida → 401', (await outcome(() => groupsSvc.addClassTask(mockDb({ add_class_task: rpcError('28000') }), TASK_ID))).status === 401);
+}
+{
+  const fakeRes = () => ({ statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } });
+  const find = (method, path) => groupsRouter.routes.find((r) => r.method === method && r.path === path).handlers.at(-1);
+  const T = TASK_ID;
+  let res = fakeRes();
+  await find('GET', '/:id/tasks')({ db: mockDb({ list_class_tasks: data({ ok: true, tasks: [] }) }), params: { id: GROUP } }, res);
+  ok('GET /groups/:id/tasks responde la lista', res.statusCode === 200 && Array.isArray(res.body));
+  res = fakeRes();
+  await find('POST', '/:id/tasks')({ db: mockDb({ create_class_task: data({ ok: true, id: T }) }), params: { id: GROUP }, body: { title: 'x' } }, res);
+  ok('POST /groups/:id/tasks responde 201 con el id', res.statusCode === 201 && res.body.id === T);
+  res = fakeRes();
+  await find('DELETE', '/tasks/:taskId')({ db: mockDb({ delete_class_task: data({ ok: true }) }), params: { taskId: T } }, res);
+  ok('DELETE /groups/tasks/:taskId responde ok', res.statusCode === 200 && res.body.ok === true);
+  res = fakeRes();
+  await find('POST', '/tasks/:taskId/add')({ db: mockDb({ add_class_task: data({ ok: true, task_id: GROUP }) }), params: { taskId: T } }, res);
+  ok('POST /groups/tasks/:taskId/add responde el id de la tarea nueva', res.statusCode === 200 && res.body.task_id === GROUP);
+}
+
 // ---------------------------------------------------------------- rutas
 {
   const find = (router, method, path) => router.routes.find((r) => r.method === method && r.path === path);
   const need = [['POST', '/invite'], ['DELETE', '/invite'], ['POST', '/invite/preview'], ['POST', '/invite/accept'], ['POST', '/friendships/:id/report']];
   for (const [m, p] of need) ok(`ruta online ${m} ${p}`, Boolean(find(onlineRouter, m, p)));
   ok('ninguna ruta de invitación lleva el token en la URL', !onlineRouter.routes.some((r) => /token/i.test(r.path ?? '')));
-  const gneed = [['GET', '/'], ['POST', '/'], ['GET', '/teacher'], ['POST', '/teacher'], ['POST', '/classes'], ['PUT', '/:id/syllabus'], ['POST', '/join'], ['GET', '/:id/members'], ['POST', '/:id/leave'], ['POST', '/:id/code'], ['POST', '/members/:memberId/expel'], ['POST', '/members/:memberId/block'], ['POST', '/members/:memberId/report']];
+  const gneed = [['GET', '/'], ['POST', '/'], ['GET', '/teacher'], ['POST', '/teacher'], ['POST', '/classes'], ['PUT', '/:id/syllabus'], ['GET', '/:id/tasks'], ['POST', '/:id/tasks'], ['DELETE', '/tasks/:taskId'], ['POST', '/tasks/:taskId/add'], ['POST', '/join'], ['GET', '/:id/members'], ['POST', '/:id/leave'], ['POST', '/:id/code'], ['POST', '/members/:memberId/expel'], ['POST', '/members/:memberId/block'], ['POST', '/members/:memberId/report']];
   for (const [m, p] of gneed) ok(`ruta grupos ${m} ${p}`, Boolean(find(groupsRouter, m, p)));
-  ok('grupos: no hay rutas DELETE ni PATCH y el único PUT es el temario (solo las acordadas)', groupsRouter.routes.length === gneed.length, String(groupsRouter.routes.length));
+  ok('grupos: no hay rutas PATCH, el único PUT es el temario y el único DELETE es el de una tarea de clase (solo las acordadas)', groupsRouter.routes.length === gneed.length && !groupsRouter.routes.some((r) => r.method === 'PATCH') && groupsRouter.routes.filter((r) => r.method === 'PUT').length === 1 && groupsRouter.routes.filter((r) => r.method === 'DELETE').length === 1, String(groupsRouter.routes.length));
   ok('ninguna ruta de grupos lleva el código en la URL', !groupsRouter.routes.some((r) => /code$/.test(r.path) && r.method === 'GET'));
   const use = indexRouter.routes.filter((r) => r.method === 'USE');
   const iAuth = use.findIndex((r) => r.args[0] === requireAuth);

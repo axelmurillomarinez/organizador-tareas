@@ -6,6 +6,10 @@ import {
   getTeacherState,
   becomeTeacher,
   setSyllabus,
+  listClassTasks,
+  createClassTask,
+  deleteClassTask,
+  addClassTask,
   joinGroup,
   listMembers,
   leaveGroup,
@@ -41,6 +45,23 @@ router.post('/classes', async (req, res) => {
 
 router.put('/:id/syllabus', async (req, res) => {
   res.json(await setSyllabus(req.db, req.params.id, req.body ?? {}));
+});
+
+// Tareas de clase (fase 11B). Los ids son el de la clase o el de la tarea de clase.
+router.get('/:id/tasks', async (req, res) => {
+  res.json(await listClassTasks(req.db, req.params.id));
+});
+
+router.post('/:id/tasks', async (req, res) => {
+  res.status(201).json(await createClassTask(req.db, req.params.id, req.body ?? {}));
+});
+
+router.delete('/tasks/:taskId', async (req, res) => {
+  res.json(await deleteClassTask(req.db, req.params.taskId));
+});
+
+router.post('/tasks/:taskId/add', async (req, res) => {
+  res.json(await addClassTask(req.db, req.params.taskId));
 });
 
 router.post('/join', async (req, res) => {

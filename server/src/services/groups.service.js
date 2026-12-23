@@ -81,6 +81,65 @@ export async function setSyllabus(db, groupId, body = {}) {
   return { ok: true };
 }
 
+// ---------- Tareas de clase (fase 11B) ----------
+// El maestro las publica; cada alumno las copia a sus tareas con «Agregar a mis tareas» (add_class_task).
+// El maestro solo ve CUÁNTOS alumnos la agregaron (added_count; para un alumno es null), nunca quiénes.
+
+const MAX_TITLE_INPUT = 400; // la base de datos acepta hasta 200; más de esto ni se envía
+const MAX_DESCRIPTION_INPUT = 4000; // la base de datos acepta hasta 2000
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export async function listClassTasks(db, groupId) {
+  const result = await rpcAction(db, 'list_class_tasks', { p_group_id: assertId(groupId) });
+  return (result.tasks ?? []).map((t) => ({
+    id: t.id,
+    title: t.title,
+    description: t.description ?? null,
+    due_date: t.due_date ?? null,
+    created_at: t.created_at,
+    added: t.added === true,
+    added_count: Number.isInteger(t.added_count) ? t.added_count : null,
+  }));
+}
+
+// body: { title, description?, due_date? }. Solo el maestro de esa clase.
+export async function createClassTask(db, groupId, body = {}) {
+  const { title, description = null, due_date: due = null } = body;
+  if (typeof title !== 'string' || title.length > MAX_TITLE_INPUT || !title.trim()) {
+    throw new HttpError(400, 'El título de la tarea debe tener entre 1 y 200 caracteres');
+  }
+  if (description !== null && (typeof description !== 'string' || description.length > MAX_DESCRIPTION_INPUT)) {
+    throw new HttpError(400, 'La descripción de la tarea puede tener hasta 2000 caracteres');
+  }
+  let date = null;
+  if (due !== null && due !== '') {
+    const m = typeof due === 'string' ? DATE_RE.exec(due) : null;
+    const calendar = m && new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    if (!m || calendar.getUTCMonth() !== Number(m[2]) - 1 || calendar.getUTCDate() !== Number(m[3])) {
+      throw new HttpError(400, 'La fecha límite debe tener formato AAAA-MM-DD');
+    }
+    date = due;
+  }
+  const result = await rpcAction(db, 'create_class_task', {
+    p_group_id: assertId(groupId),
+    p_title: title,
+    p_description: description,
+    p_due_date: date,
+  });
+  return { id: result.id };
+}
+
+export async function deleteClassTask(db, taskId) {
+  await rpcAction(db, 'delete_class_task', { p_id: assertId(taskId) });
+  return { ok: true };
+}
+
+// Copia la tarea de la clase a las tareas de quien la pide. Devuelve el id de SU tarea.
+export async function addClassTask(db, taskId) {
+  const result = await rpcAction(db, 'add_class_task', { p_id: assertId(taskId) });
+  return { task_id: result.task_id };
+}
+
 // body: { code } con el código del grupo, con o sin guion y en mayúsculas o minúsculas.
 export async function joinGroup(db, body = {}) {
   if (typeof body.code !== 'string') throw new HttpError(400, 'Escribe el código del grupo');

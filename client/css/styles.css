@@ -1157,6 +1157,17 @@ body.has-focus-card {
   flex-wrap: wrap;
   gap: 8px;
 }
+/* Tareas de clase (fase 11B): título, fecha, descripción y conteo uno debajo del otro; un título largo sin espacios no ensancha la pantalla */
+.person-item > .stack {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.person-item > .stack > * {
+  display: block;
+}
+.person-item > .stack > * + * {
+  margin-top: 6px;
+}
 /* Ranking mensual de amigos: puesto, persona y número de tareas */
 .ranking-item {
   grid-template-columns: 1.5rem minmax(0, 1fr) auto;

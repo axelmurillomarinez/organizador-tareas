@@ -57,7 +57,7 @@ ok('el rango personal sale de todas las tareas completadas, no solo del mes', /f
 const serverVer = num(/export const NOTICE_VERSION = (\d+)/, service);
 const clientVer = num(/export const NOTICE_VERSION = (\d+)/, notice);
 const sqlMinNotice = num(/v_min_notice constant integer := (\d+)/, rankFn);
-ok(`versión del aviso: ${serverVer} en servidor, cliente y el mínimo que exige el SQL para aparecer`, serverVer === clientVer && clientVer === sqlMinNotice && serverVer === 3, `${serverVer} ${clientVer} ${sqlMinNotice}`);
+ok(`versión del aviso: ${serverVer} igual en servidor y cliente, y el ranking sigue pidiendo desde la 3 (la primera que lo explica): ${sqlMinNotice}`, serverVer === clientVer && sqlMinNotice === 3 && serverVer >= sqlMinNotice, `${serverVer} ${clientVer} ${sqlMinNotice}`);
 const sqlCap = num(/v_cap constant integer := (\d+)/, rankFn);
 ok(`tope diario: ${sqlCap} tareas en el SQL y el mismo número en el texto del aviso`, sqlCap === 10 && new RegExp(`hasta ${sqlCap} tareas por día`).test(notice), String(sqlCap));
 ok('zona horaria: America/Mexico_City en el SQL y «Ciudad de México» en el aviso y en la pantalla', /v_tz constant text := 'America\/Mexico_City'/.test(rankFn) && /Ciudad de México/.test(notice) && /Ciudad de México/.test(rankingView));

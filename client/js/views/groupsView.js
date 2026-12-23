@@ -1,13 +1,15 @@
 import { api } from '../api.js';
 import { userMessage } from '../errors.js';
-import { h, toast } from '../ui.js';
+import { h, toast, formatDate } from '../ui.js';
 import { copyText } from '../invite.js';
-import { person, askReportReason, askCreateGroup, askSyllabus } from '../socialDialogs.js';
+import { person, askReportReason, askCreateGroup, askSyllabus, askClassTask } from '../socialDialogs.js';
 
 // Pestaña «Grupos» de la pantalla Amigos: grupos o clases con código. Entre miembros solo se ve el
 // apodo, el avatar y el nombre de rango. El código solo lo ve el creador. Estar en un grupo no hace
 // amigos a sus miembros. Una CLASE (fase 11A) es un grupo de un maestro: su creador sale como «Maestro»,
-// lleva un temario que ven todos y, si el maestro sale, se borra para todos.
+// lleva un temario que ven todos y, si el maestro sale, se borra para todos. Fase 11B: el maestro publica
+// tareas en su clase y cada alumno decide si las copia a sus tareas («Agregar a mis tareas»); el maestro solo
+// ve cuántos alumnos las agregaron, nunca quiénes.
 
 const formatCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
 const plural = (n) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
@@ -19,6 +21,8 @@ export async function buildGroupsPanel() {
   const isTeacher = await api.get('/groups/teacher').then((t) => t.is_teacher === true, () => false);
   let openId = null; // grupo con los miembros desplegados
   let members = [];
+  let taskGroupId = null; // clase con las tareas desplegadas
+  let classTasks = [];
   let busy = false;
   const el = h('div', { class: 'stack' });
 
@@ -34,6 +38,17 @@ export async function buildGroupsPanel() {
     } else {
       openId = null;
       members = [];
+    }
+    if (taskGroupId && groups.some((g) => g.id === taskGroupId && g.is_class)) {
+      try {
+        classTasks = await api.get(`/groups/${taskGroupId}/tasks`);
+      } catch {
+        taskGroupId = null;
+        classTasks = [];
+      }
+    } else {
+      taskGroupId = null;
+      classTasks = [];
     }
   }
 
@@ -81,6 +96,81 @@ export async function buildGroupsPanel() {
     }
     busy = false;
     render();
+  }
+
+  async function toggleTasks(group) {
+    if (busy) return;
+    if (taskGroupId === group.id) {
+      taskGroupId = null;
+      classTasks = [];
+      render();
+      return;
+    }
+    busy = true;
+    try {
+      classTasks = await api.get(`/groups/${group.id}/tasks`);
+      taskGroupId = group.id;
+    } catch (error) {
+      toast(userMessage(error), 'error');
+    }
+    busy = false;
+    render();
+  }
+
+  async function newClassTask(group) {
+    if (busy) return;
+    const created = await askClassTask({ name: group.name, onSave: (body) => api.post(`/groups/${group.id}/tasks`, body) });
+    if (!created) return;
+    toast('Tarea publicada', 'success');
+    await run(async () => {});
+  }
+
+  function classTaskRow(group, t) {
+    const count = t.added_count ?? 0;
+    return h(
+      'li',
+      { class: 'person-item' },
+      h(
+        'div',
+        { class: 'stack' },
+        h('strong', {}, t.title),
+        t.due_date && h('span', { class: 'muted small' }, `Fecha límite: ${formatDate(t.due_date)}`),
+        t.description && h('p', { class: 'syllabus', tabindex: '0', role: 'region', 'aria-label': `Descripción de ${t.title}` }, t.description),
+        group.is_creator && h('span', { class: 'muted small' }, `${count} ${count === 1 ? 'alumno la agregó' : 'alumnos la agregaron'} a sus tareas`),
+      ),
+      h(
+        'div',
+        { class: 'person-actions' },
+        group.is_creator
+          ? button('Borrar', {
+              kind: 'btn-danger',
+              ariaLabel: `Borrar la tarea ${t.title}`,
+              onclick: () => {
+                if (!confirm(`¿Borrar «${t.title}» de la clase? Las copias que ya agregaron los alumnos se quedan.`)) return;
+                run(() => api.delete(`/groups/tasks/${t.id}`), 'Tarea borrada');
+              },
+            })
+          : t.added
+            ? h('span', { class: 'chip' }, 'Ya la agregaste')
+            : button('Agregar a mis tareas', {
+                kind: 'btn-primary',
+                ariaLabel: `Agregar a mis tareas: ${t.title}`,
+                onclick: () => run(() => api.post(`/groups/tasks/${t.id}/add`), 'Tarea agregada. La encuentras en tus tareas.'),
+              }),
+      ),
+    );
+  }
+
+  function classTasksBlock(group) {
+    return h(
+      'div',
+      { class: 'stack' },
+      h('h3', { class: 'card-sub' }, 'Tareas de la clase'),
+      group.is_creator && h('div', { class: 'row' }, button('Nueva tarea', { kind: 'btn-primary', onclick: () => newClassTask(group) })),
+      classTasks.length === 0
+        ? h('p', { class: 'muted' }, group.is_creator ? 'Aún no publicas tareas.' : 'El maestro aún no publica tareas.')
+        : h('ul', { class: 'people' }, classTasks.map((t) => classTaskRow(group, t))),
+    );
   }
 
   function memberRow(group, m) {
@@ -171,6 +261,7 @@ export async function buildGroupsPanel() {
 
   function groupCard(group) {
     const open = openId === group.id;
+    const tasksOpen = taskGroupId === group.id;
     return h(
       'section',
       { class: 'card stack', 'aria-label': `${group.is_class ? 'Clase' : 'Grupo'} ${group.name}` },
@@ -191,8 +282,11 @@ export async function buildGroupsPanel() {
           { type: 'button', class: 'btn btn-primary', 'aria-expanded': String(open), onclick: () => toggleMembers(group) },
           `${open ? 'Ocultar' : 'Ver'} ${group.is_class ? 'alumnos' : 'miembros'}`,
         ),
+        group.is_class &&
+          h('button', { type: 'button', class: 'btn btn-primary', 'aria-expanded': String(tasksOpen), onclick: () => toggleTasks(group) }, `${tasksOpen ? 'Ocultar' : 'Ver'} tareas`),
         leaveButton(group),
       ),
+      tasksOpen && classTasksBlock(group),
       open &&
         (members.length === 0
           ? h('p', { class: 'muted' }, 'No hay miembros que mostrar.')

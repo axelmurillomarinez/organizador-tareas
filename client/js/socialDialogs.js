@@ -402,3 +402,74 @@ export function askSyllabus({ name, text, onSave }) {
     },
   });
 }
+
+// ---------- Tarea de clase (fase 11B) ----------
+// Mismos topes que db/schema.sql (create_class_task: título 200, descripción 2000, 30 tareas por clase).
+export const CLASS_TASK_TITLE_MAX = 200;
+export const CLASS_TASK_DESCRIPTION_MAX = 2000;
+export const CLASS_TASK_MAX = 30;
+
+// onSave({ title, description, due_date }) debe publicar la tarea y devolver algo (o lanzar un error con
+// mensaje: se muestra aquí y la ventana sigue abierta). Devuelve ese resultado, o undefined si cancela.
+export function askClassTask({ name, onSave }) {
+  return openDialog({
+    title: `Nueva tarea de ${name}`,
+    build: (close) => {
+      const title = h('input', {
+        type: 'text',
+        id: 'ct-title',
+        maxlength: CLASS_TASK_TITLE_MAX,
+        autocomplete: 'off',
+        placeholder: 'Ej. Ejercicios 1 a 10',
+        'aria-describedby': 'ct-error',
+        oninput: update,
+      });
+      const description = h('textarea', {
+        id: 'ct-description',
+        rows: 4,
+        maxlength: CLASS_TASK_DESCRIPTION_MAX,
+        spellcheck: 'true',
+        'aria-describedby': 'ct-count ct-error',
+        oninput: update,
+      });
+      const due = h('input', { type: 'date', id: 'ct-due', 'aria-describedby': 'ct-error', oninput: update });
+      const count = h('p', { class: 'muted small', id: 'ct-count' });
+      const error = h('p', { class: 'form-error', id: 'ct-error', role: 'alert', hidden: true });
+      const save = h('button', { type: 'submit', class: 'btn btn-primary btn-block', disabled: true }, 'Publicar tarea');
+      let busy = false;
+      function update() {
+        count.textContent = `${description.value.length} de ${CLASS_TASK_DESCRIPTION_MAX} caracteres`;
+        save.disabled = busy || title.value.trim() === '';
+        error.hidden = true;
+      }
+      async function submit(event) {
+        event.preventDefault();
+        if (busy || title.value.trim() === '') return;
+        busy = true;
+        save.textContent = 'Publicando…';
+        update();
+        try {
+          close(await onSave({ title: title.value, description: description.value.trim() || null, due_date: due.value || null }));
+        } catch (err) {
+          error.textContent = userMessage(err);
+          error.hidden = false;
+        } finally {
+          busy = false;
+          save.textContent = 'Publicar tarea';
+          save.disabled = title.value.trim() === '';
+        }
+      }
+      update();
+      return h(
+        'form',
+        { class: 'stack', novalidate: true, onsubmit: submit },
+        h('p', { class: 'muted small' }, 'La ven todos los alumnos de la clase y cada uno decide si la agrega a sus tareas. Tú solo ves cuántos la agregaron, no quiénes.'),
+        h('div', { class: 'field' }, h('label', { for: 'ct-title' }, 'Título'), title),
+        h('div', { class: 'field' }, h('label', { for: 'ct-description' }, 'Descripción (opcional)'), description, count),
+        h('div', { class: 'field' }, h('label', { for: 'ct-due' }, 'Fecha límite (opcional)'), due, error),
+        save,
+        h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => close() }, 'Cancelar'),
+      );
+    },
+  });
+}

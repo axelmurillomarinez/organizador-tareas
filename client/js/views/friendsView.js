@@ -90,7 +90,7 @@ export async function buildFriends(tab = 'friends') {
   async function acceptNotice() {
     const accepted = await askEnableOnline({
       title: 'El aviso de privacidad cambió',
-      intro: 'Ahora incluye el ranking mensual entre amigos, además de grupos, invitaciones por enlace y reportes. Léelo para usar esas funciones.',
+      intro: 'Ahora incluye las clases y maestros y el ranking mensual entre amigos, además de grupos, invitaciones por enlace y reportes. Léelo para usar esas funciones.',
       confirmLabel: 'Aceptar',
     });
     if (!accepted) return false;
