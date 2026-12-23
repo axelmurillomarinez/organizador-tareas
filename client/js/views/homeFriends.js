@@ -26,7 +26,9 @@ export function nearestFriends(friends, myRankId, count = NEAREST_COUNT) {
 
 // getMine() devuelve { nickname, avatar, rank_id, rank_name } con los datos actuales de la persona.
 // La carga no bloquea el inicio: si falla, solo la tarjeta muestra el error con «Reintentar».
-export function buildFriendsCard({ getMine }) {
+// onState(state) avisa con el estado del modo online ({ enabled, notice_version, ... }) o con null si no
+// se pudo saber: las tarjetas de Grupos y Ranking del inicio lo usan para no pedirlo otra vez.
+export function buildFriendsCard({ getMine, onState }) {
   const el = h('section', { class: 'card stack', 'aria-label': 'Tus amigos' });
   let status = 'loading'; // loading | off | ready | error
   let friends = [];
@@ -45,7 +47,7 @@ export function buildFriendsCard({ getMine }) {
 
   function render() {
     const mine = getMine();
-    const open = h('a', { class: 'btn btn-primary btn-block', href: '#/friends' }, 'Amigos');
+    const open = h('a', { class: 'btn btn-primary btn-block', href: '#/friends' }, 'Agregar amigos');
     let body;
 
     if (status === 'loading') {
@@ -71,7 +73,7 @@ export function buildFriendsCard({ getMine }) {
             h('li', { class: 'person-item' }, person(friend, chip(friend.rank_name))),
           ),
         ),
-        friends.length === 0 && h('p', { class: 'muted small' }, 'Aún no tienes amigos. Invita a alguien desde «Amigos».'),
+        friends.length === 0 && h('p', { class: 'muted small' }, 'Aún no tienes amigos. Toca «Agregar amigos» para invitar a alguien.'),
         open,
       ];
     }
@@ -83,8 +85,11 @@ export function buildFriendsCard({ getMine }) {
   async function load() {
     status = 'loading';
     render();
+    let known = false; // si falla solo la lista de amigos, Grupos y Ranking siguen su camino
     try {
       const state = await api.get('/online');
+      known = true;
+      onState?.(state);
       if (!state.enabled) {
         status = 'off';
       } else {
@@ -92,6 +97,7 @@ export function buildFriendsCard({ getMine }) {
         status = 'ready';
       }
     } catch (error) {
+      if (!known) onState?.(null);
       status = 'error';
       errorMessage = userMessage(error);
     }

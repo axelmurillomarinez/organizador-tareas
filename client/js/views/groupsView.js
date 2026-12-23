@@ -4,7 +4,7 @@ import { h, toast, formatDate } from '../ui.js';
 import { copyText } from '../invite.js';
 import { person, askReportReason, askCreateGroup, askSyllabus, askClassTask } from '../socialDialogs.js';
 
-// Pestaña «Grupos» de la pantalla Amigos: grupos o clases con código. Entre miembros solo se ve el
+// Pantalla «Grupos» (#/friends/groups; se llega desde la tarjeta del inicio): grupos o clases con código. Entre miembros solo se ve el
 // apodo, el avatar y el nombre de rango. El código solo lo ve el creador. Estar en un grupo no hace
 // amigos a sus miembros. Una CLASE (fase 11A) es un grupo de un maestro: su creador sale como «Maestro»,
 // lleva un temario que ven todos y, si el maestro sale, se borra para todos. Fase 11B: el maestro publica
@@ -14,7 +14,7 @@ import { person, askReportReason, askCreateGroup, askSyllabus, askClassTask } fr
 const formatCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
 const plural = (n) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
 
-// Devuelve { el, createGroup }: createGroup lo usa el botón «Crear grupo» de la barra superior.
+// Devuelve { el, createGroup }: createGroup lo usa el botón «Crear grupo» de friendsView.js.
 export async function buildGroupsPanel() {
   let groups = await api.get('/groups'); // si falla, main.js ofrece «Reintentar»
   // Si no se puede saber (error de red o servidor sin la fase 11A), se trata como alumno: solo falta el botón «Crear clase»

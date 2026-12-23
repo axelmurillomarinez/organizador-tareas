@@ -180,7 +180,7 @@ export async function buildProfile() {
         ? h('div', { class: 'card-head' }, h('h2', {}, 'Cuenta de maestro'), h('span', { class: 'chip chip-accent' }, 'Maestro'))
         : h('h2', {}, 'Soy maestro'),
       isTeacher
-        ? h('p', { class: 'muted small' }, 'Crea tus clases en «Amigos», pestaña «Grupos». Cada clase tiene su código y su temario.')
+        ? h('p', { class: 'muted small' }, 'Crea tus clases en «Ver grupos», en el inicio. Cada clase tiene su código y su temario.')
         : h('p', { class: 'muted small' }, 'Si te dieron un código de maestro, actívalo para crear clases con su temario.'),
       // '' y no false: replaceChildren escribe el texto «false» si recibe false
       isTeacher ? '' : h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: onBecomeTeacher }, 'Activar código de maestro'),

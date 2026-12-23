@@ -76,7 +76,7 @@ ok('el estado del modo online incluye show_in_rankings en SQL y servidor', /'sho
 
 // ---- cliente
 ok('el cliente tiene la ruta #/friends/ranking solo con cuenta', /!LOCAL_MODE && location\.hash === '#\/friends\/ranking'\) view = await buildFriends\('ranking'\)/.test(mainSrc));
-ok('la pantalla Amigos tiene la pestaña Ranking y la pide solo si hay aviso vigente', /link\('ranking', 'Ranking', '#\/friends\/ranking'\)/.test(friendsView) && /rankPanel = ready && tab === 'ranking'/.test(friendsView) && /const ready = state\.enabled && !needsNotice\(\)/.test(friendsView));
+ok('la pantalla del ranking pide el panel solo si hay aviso vigente (a ella se llega desde la tarjeta del inicio, ya sin pestañas)', /rankPanel = ready && tab === 'ranking'/.test(friendsView) && /const ready = state\.enabled && !needsNotice\(\)/.test(friendsView) && !/link\('ranking'/.test(friendsView));
 ok('la pantalla del ranking usa h() y api.js: sin innerHTML ni fetch directo', !/innerHTML|insertAdjacentHTML|outerHTML|document\.write|fetch\(/.test(rankingView) && /from '\.\.\/api\.js'/.test(rankingView));
 ok('la pantalla del ranking solo llama a GET /online/ranking y PUT /online/ranking/visibility', [...new Set([...rankingView.matchAll(/api\.(get|put|post|delete|patch)\(\s*'([^']+)'/g)].map((m) => `${m[1]} ${m[2]}`))].sort().join() === 'get /online/ranking,put /online/ranking/visibility');
 ok('el aviso tiene su sección del ranking y dice que se puede salir', /title: 'Ranking mensual entre amigos'/.test(notice) && /Puedes salir del ranking cuando quieras/.test(notice));

@@ -3,7 +3,7 @@ import { userMessage } from '../errors.js';
 import { h, toast } from '../ui.js';
 import { person } from '../socialDialogs.js';
 
-// Pestaña «Ranking» de la pantalla Amigos: cuántas tareas completó cada quien en el mes (tú y tus
+// Pantalla «Ranking» (#/friends/ranking; se llega desde la tarjeta del inicio): cuántas tareas completó cada quien en el mes (tú y tus
 // amigos). Se reinicia el día 1 (hora de Ciudad de México) y cuentan hasta 10 tareas por día. Solo
 // aparecen quienes aceptaron el aviso vigente y no salieron del ranking; si sales, tampoco ves a
 // nadie. De cada persona solo se ve el apodo, el avatar, el rango y ese número, nunca sus tareas.

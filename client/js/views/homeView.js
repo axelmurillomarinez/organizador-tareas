@@ -10,6 +10,7 @@ import { stopFocusIf } from '../focus.js';
 import { DEFAULT_PROFILE, avatarEmoji } from '../avatars.js';
 import { LOCAL_MODE, isNoticeSeen, markNoticeSeen } from '../local/mode.js';
 import { buildFriendsCard } from './homeFriends.js';
+import { buildGroupsCard, buildRankingCard } from './homeSocial.js';
 
 const VIEWS = [
   ['list', 'Lista'],
@@ -40,10 +41,17 @@ export async function buildHome() {
 
   const progressEl = h('section', { class: 'card stack', 'aria-label': 'Tu progreso' });
   // Tarjeta de amigos (solo con cuenta): carga aparte, sin retrasar el resto de la pantalla
+  // Debajo van las tarjetas de Grupos y Ranking: salen cuando la de amigos sabe que el modo online está encendido
+  const groupsCard = LOCAL_MODE ? null : buildGroupsCard();
+  const rankingCard = LOCAL_MODE ? null : buildRankingCard();
   const friendsCard = LOCAL_MODE
     ? null
     : buildFriendsCard({
         getMine: () => ({ nickname: profile.nickname, avatar: profile.avatar, rank_id: progress.rank_id, rank_name: progress.rank_name }),
+        onState: (state) => {
+          groupsCard.start(state);
+          rankingCard.start(state);
+        },
       });
   const listEl = h('section', { 'aria-label': 'Lista de tareas' });
 
@@ -142,6 +150,7 @@ export async function buildHome() {
       await loadTasks();
       renderProgress();
       friendsCard?.refresh();
+      rankingCard?.refresh();
       renderList();
       celebrateCompletion(rankBefore, progress);
     } catch (error) {
@@ -253,6 +262,7 @@ export async function buildHome() {
       progress = await api.get('/progress');
       renderProgress();
       friendsCard?.refresh();
+      rankingCard?.refresh();
     } catch (error) {
       toast(error.message, 'error');
     }
@@ -422,6 +432,8 @@ export async function buildHome() {
     LOCAL_MODE && !isNoticeSeen() && buildLocalNotice(),
     progressEl,
     friendsCard?.el,
+    groupsCard?.el,
+    rankingCard?.el,
     form,
     viewBarEl,
     listEl,

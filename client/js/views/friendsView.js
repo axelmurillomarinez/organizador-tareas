@@ -9,12 +9,13 @@ import { person, openInviteDialog, pickPerson, askReportReason } from '../social
 import { buildGroupsPanel } from './groupsView.js';
 import { buildRankingPanel } from './rankingView.js';
 
-// Pantalla de amigos (solo con cuenta). Tiene tres pestañas: «Amigos», «Grupos» y «Ranking». Con el
-// modo online apagado solo explica y pide aceptar el aviso. Con el modo encendido, la pestaña Amigos muestra
-// tus amigos, solicitudes, tu código y cómo agregar a alguien; arriba a la izquierda va «Invitar
-// amigos» y a la derecha «Configuración de amigos» (reportar, bloquear y los bloqueados), con el
-// menú de siempre debajo. Lo único que se ve de otra persona es su apodo, su avatar y el nombre de su
-// rango y, en el ranking mensual, cuántas tareas completó ese mes.
+// Pantalla de amigos (solo con cuenta) y, con la misma pantalla, «Grupos» y «Ranking»: no hay pestañas,
+// a Grupos y Ranking se llega desde sus tarjetas del inicio. Con el modo online apagado solo explica y pide
+// aceptar el aviso. Con el modo encendido, Amigos muestra tus amigos, solicitudes, tu código y cómo agregar
+// a alguien. Arriba a la izquierda va «← Mis tareas» y a la derecha «Configuración de amigos» (reportar,
+// bloquear y los bloqueados), con el menú de siempre debajo; justo debajo del título va el botón de la
+// pantalla («Invitar amigos» en Amigos, «Crear grupo» en Grupos). Lo único que se ve de otra persona es su
+// apodo, su avatar y el nombre de su rango y, en el ranking mensual, cuántas tareas completó ese mes.
 
 const formatCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
 
@@ -33,16 +34,16 @@ const blockText = (nickname) =>
 export async function buildFriends(tab = 'friends') {
   let state = await api.get('/online'); // { enabled, friend_code, ... } (si falla, main.js ofrece «Reintentar»)
   let lists = state.enabled ? await loadLists() : null;
-  let panel = null; // pestaña Grupos
-  let rankPanel = null; // pestaña Ranking
+  let panel = null; // pantalla Grupos
+  let rankPanel = null; // pantalla Ranking
   let busy = false;
   let nav = null;
 
   const content = h('div', { class: 'stack' });
   const top = h('header', { class: 'topbar' });
   const title = h('h1', {});
-  const tabsEl = h('nav', { class: 'segmented tabs', 'aria-label': 'Secciones' });
-  const el = h('div', { class: 'view' }, top, title, tabsEl, content);
+  const actionEl = h('div', { class: 'row' }); // botón principal de la pantalla (donde antes iban las pestañas)
+  const el = h('div', { class: 'view' }, top, title, actionEl, content);
 
   // El aviso cambió desde que la persona activó el modo online: las funciones nuevas lo piden de nuevo
   const needsNotice = () => state.enabled && (state.notice_version ?? 0) < NOTICE_VERSION;
@@ -73,7 +74,7 @@ export async function buildFriends(tab = 'friends') {
     // Si se apagó el modo online cambia toda la pantalla, no solo el contenido
     if (state.enabled !== wasEnabled) {
       setTitle();
-      renderTabs();
+      renderAction();
       renderTop();
     }
     renderContent();
@@ -337,7 +338,7 @@ export async function buildFriends(tab = 'friends') {
             state = await api.post('/online/disable');
           },
           success: 'Modo online apagado',
-          // al apagarlo cambia toda la pantalla (barra superior, pestañas)
+          // al apagarlo cambia toda la pantalla (barra superior, botón de acción)
         }),
         h('button', { type: 'button', class: 'btn btn-ghost', onclick: openNoticeDialog }, 'Aviso de privacidad'),
       ),
@@ -435,48 +436,38 @@ export async function buildFriends(tab = 'friends') {
   }
 
   // ---------- Armado ----------
-  function renderTabs() {
-    const link = (key, label, href) =>
-      h('a', { class: 'segment', href, 'aria-current': tab === key ? 'page' : null }, label);
-    tabsEl.replaceChildren(link('friends', 'Amigos', '#/friends'), link('groups', 'Grupos', '#/friends/groups'), link('ranking', 'Ranking', '#/friends/ranking'));
-    tabsEl.hidden = !state.enabled;
+  // Botón principal de la pantalla, debajo del título. Sin modo online, o sin el aviso vigente aceptado en
+  // Grupos, no hay nada que hacer y la fila se oculta.
+  function renderAction() {
+    let button = null;
+    if (state.enabled && tab === 'friends') {
+      button = h('button', { type: 'button', class: 'btn btn-primary', onclick: withNotice(openInviteDialog) }, 'Invitar amigos');
+    } else if (state.enabled && tab === 'groups' && panel) {
+      button = h('button', { type: 'button', class: 'btn btn-primary', onclick: () => panel.createGroup() }, 'Crear grupo');
+    }
+    actionEl.replaceChildren(...(button ? [button] : []));
+    actionEl.hidden = !button;
   }
 
   function renderTop() {
     nav?.destroy();
     const back = h('a', { class: 'back', href: '#/' }, '← Mis tareas');
-    if (!state.enabled) {
-      nav = createNavMenu();
-      top.replaceChildren(back, nav.el);
-    } else if (tab === 'friends') {
-      nav = createNavMenu({
-        label: 'Configuración de amigos',
-        icon: '⚙',
-        extraItems: [
-          { label: 'Reportar a un amigo', onclick: withNotice(reportFriend) },
-          { label: 'Bloquear a un amigo', onclick: blockFriend },
-          { label: 'Personas bloqueadas', onclick: openBlocked },
-        ],
-      });
-      top.replaceChildren(
-        h('button', { type: 'button', class: 'btn btn-primary', onclick: withNotice(openInviteDialog) }, 'Invitar amigos'),
-        nav.el,
-      );
-    } else if (tab === 'groups') {
-      nav = createNavMenu();
-      top.replaceChildren(
-        panel
-          ? h('button', { type: 'button', class: 'btn btn-primary', onclick: () => panel.createGroup() }, 'Crear grupo')
-          : back,
-        nav.el,
-      );
-    } else {
-      nav = createNavMenu();
-      top.replaceChildren(back, nav.el);
-    }
+    nav =
+      state.enabled && tab === 'friends'
+        ? createNavMenu({
+            label: 'Configuración de amigos',
+            icon: '⚙',
+            extraItems: [
+              { label: 'Reportar a un amigo', onclick: withNotice(reportFriend) },
+              { label: 'Bloquear a un amigo', onclick: blockFriend },
+              { label: 'Personas bloqueadas', onclick: openBlocked },
+            ],
+          })
+        : createNavMenu();
+    top.replaceChildren(back, nav.el);
   }
 
-  // Tarjeta que pide aceptar el aviso nuevo antes de usar una pestaña
+  // Tarjeta que pide aceptar el aviso nuevo antes de usar Grupos o Ranking
   const noticeGate = (heading, text) =>
     h(
       'section',
@@ -508,7 +499,7 @@ export async function buildFriends(tab = 'friends') {
     title.textContent = !state.enabled ? 'Amigos' : tab === 'groups' ? 'Grupos' : tab === 'ranking' ? 'Ranking' : 'Amigos';
   };
 
-  // Solo se arma el panel de la pestaña abierta, y solo si la persona ya aceptó el aviso vigente
+  // Solo se arma el panel de la pantalla abierta, y solo si la persona ya aceptó el aviso vigente
   async function buildPanels() {
     const ready = state.enabled && !needsNotice();
     panel = ready && tab === 'groups' ? await buildGroupsPanel() : null;
@@ -521,7 +512,7 @@ export async function buildFriends(tab = 'friends') {
     lists = state.enabled ? await loadLists() : null;
     await buildPanels();
     setTitle();
-    renderTabs();
+    renderAction();
     renderTop();
     renderContent();
   }
@@ -536,7 +527,7 @@ export async function buildFriends(tab = 'friends') {
 
   setTitle();
   await buildPanels();
-  renderTabs();
+  renderAction();
   renderTop();
   renderContent();
 
