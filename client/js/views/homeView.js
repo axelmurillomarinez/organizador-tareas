@@ -11,13 +11,6 @@ import { DEFAULT_PROFILE, avatarEmoji } from '../avatars.js';
 import { LOCAL_MODE, isNoticeSeen, markNoticeSeen } from '../local/mode.js';
 import { buildFriendsCard } from './homeFriends.js';
 
-const FILTERS = [
-  ['all', 'Todas'],
-  ['pending', 'Pendientes'],
-  ['in_progress', 'En progreso'],
-  ['completed', 'Completadas'],
-];
-
 const VIEWS = [
   ['list', 'Lista'],
   ['difficulty', 'Por dificultad'],
@@ -25,12 +18,7 @@ const VIEWS = [
 ];
 const DEFAULT_PREFERENCES = { task_view: 'list', difficulty_order: 'desc' };
 
-const EMPTY_MESSAGES = {
-  all: 'Aún no tienes tareas. Añade la primera arriba.',
-  pending: 'No tienes tareas pendientes.',
-  in_progress: 'No tienes tareas en progreso.',
-  completed: 'Todavía no has completado ninguna tarea.',
-};
+const EMPTY_MESSAGE = 'Aún no tienes tareas. Añade la primera arriba.';
 
 // Pantalla principal: rango y barra de experiencia, nueva tarea y lista de tareas.
 export async function buildHome() {
@@ -47,7 +35,6 @@ export async function buildHome() {
 
   let progress = initialProgress;
   let tasks = initialTasks;
-  let filter = 'all';
   let view = preferences.task_view; // 'list' | 'difficulty' | 'kanban' (se recuerda en la cuenta)
   let order = preferences.difficulty_order; // 'desc' (mayor a menor) | 'asc' (se recuerda en la cuenta)
 
@@ -58,7 +45,6 @@ export async function buildHome() {
     : buildFriendsCard({
         getMine: () => ({ nickname: profile.nickname, avatar: profile.avatar, rank_id: progress.rank_id, rank_name: progress.rank_name }),
       });
-  const filtersEl = h('div', { class: 'filters' });
   const listEl = h('section', { 'aria-label': 'Lista de tareas' });
 
   // ---------- Rango y barra de experiencia ----------
@@ -132,33 +118,8 @@ export async function buildHome() {
     requestAnimationFrame(() => requestAnimationFrame(() => (fill.style.width = `${progress.progress_pct}%`)));
   }
 
-  // ---------- Filtros ----------
-  function renderFilters() {
-    filtersEl.replaceChildren(
-      ...FILTERS.map(([value, label]) =>
-        h(
-          'button',
-          { type: 'button', class: 'filter', 'aria-pressed': String(filter === value), onclick: () => setFilter(value) },
-          label,
-        ),
-      ),
-    );
-  }
-
   async function loadTasks() {
-    // El Kanban ya separa por estado, así que siempre trae todas las tareas
-    tasks = await api.get(view === 'kanban' || filter === 'all' ? '/tasks' : `/tasks?status=${filter}`);
-  }
-
-  async function setFilter(value) {
-    filter = value;
-    renderFilters();
-    try {
-      await loadTasks();
-      if (filter === value) renderList();
-    } catch (error) {
-      toast(error.message, 'error');
-    }
+    tasks = await api.get('/tasks');
   }
 
   // ---------- Lista de tareas ----------
@@ -229,7 +190,7 @@ export async function buildHome() {
 
   function renderList() {
     if (tasks.length === 0) {
-      listEl.replaceChildren(h('p', { class: 'empty muted' }, EMPTY_MESSAGES[view === 'kanban' ? 'all' : filter]));
+      listEl.replaceChildren(h('p', { class: 'empty muted' }, EMPTY_MESSAGE));
     } else if (view === 'difficulty' || view === 'kanban') {
       const active = view === 'kanban' ? kanban : board;
       active.update(tasks, order);
@@ -321,7 +282,6 @@ export async function buildHome() {
   function renderViewBar() {
     viewButtons.forEach((button, i) => button.setAttribute('aria-pressed', String(view === VIEWS[i][0])));
     orderButton.hidden = view !== 'difficulty';
-    filtersEl.hidden = view === 'kanban'; // las columnas ya separan por estado
     orderButton.textContent = order === 'desc' ? 'Mayor → menor' : 'Menor → mayor';
     orderButton.setAttribute(
       'aria-label',
@@ -329,21 +289,12 @@ export async function buildHome() {
     );
   }
 
-  async function setView(value) {
+  function setView(value) {
     if (value === view) return;
-    const crossing = (value === 'kanban') !== (view === 'kanban');
     view = value;
     renderViewBar();
     savePreference({ task_view: view });
-    // Entrar o salir del Kanban cambia qué tareas hay que traer (todas, o las del filtro activo)
-    if (crossing && filter !== 'all') {
-      try {
-        await loadTasks();
-      } catch (error) {
-        toast(error.message, 'error');
-      }
-    }
-    if (view === value) renderList();
+    renderList();
   }
 
   function toggleOrder() {
@@ -472,13 +423,11 @@ export async function buildHome() {
     progressEl,
     friendsCard?.el,
     form,
-    filtersEl,
     viewBarEl,
     listEl,
   );
 
   renderProgress();
-  renderFilters();
   renderViewBar();
   renderList();
 

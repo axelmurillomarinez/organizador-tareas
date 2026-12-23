@@ -586,33 +586,6 @@ textarea {
   transition: width 0.6s ease;
 }
 
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.filters[hidden] {
-  display: none;
-}
-.filter {
-  appearance: none;
-  min-height: 40px;
-  padding: 0 16px;
-  font: inherit;
-  font-size: 0.9375rem;
-  font-weight: 600;
-  color: var(--muted);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  cursor: pointer;
-}
-.filter[aria-pressed='true'] {
-  color: var(--on-accent);
-  background: var(--accent);
-  border-color: transparent;
-}
-
 .tasks {
   display: grid;
   gap: 8px;
