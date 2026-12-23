@@ -67,6 +67,9 @@ const REASONS = {
   bad_description: [400, 'La descripción de la tarea puede tener hasta 2000 caracteres'],
   too_many_class_tasks: [409, 'Esta clase ya tiene 30 tareas (el máximo). Borra alguna para publicar otra'],
   already_added: [409, 'Ya agregaste esa tarea a tus tareas'],
+  // Reportar un error (fase 3 del rediseño)
+  bad_message: [400, 'Escribe qué pasó, hasta 1000 caracteres'],
+  too_many_reports: [409, 'Ya enviaste 5 reportes hoy. Inténtalo mañana'],
   // Borrar la cuenta (403 y no 401: un 401 cerraría la sesión; ni 429, que el cliente traduce a «espera unos segundos»)
   wrong_password: [403, 'La contraseña no es correcta'],
   too_many_password_attempts: [403, 'Escribiste mal la contraseña demasiadas veces. Espera 15 minutos e inténtalo de nuevo'],

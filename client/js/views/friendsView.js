@@ -3,17 +3,18 @@ import { userMessage } from '../errors.js';
 import { h, toast } from '../ui.js';
 import { createNavMenu } from '../nav.js';
 import { NOTICE_VERSION } from '../privacyNotice.js';
-import { askEnableOnline, openNoticeDialog, openDialog } from '../onlineDialogs.js';
+import { askEnableOnline, openNoticeDialog } from '../onlineDialogs.js';
 import { copyText } from '../invite.js';
-import { person, openInviteDialog, pickPerson, askReportReason } from '../socialDialogs.js';
+import { person, openInviteDialog } from '../socialDialogs.js';
+import { blockText, FRIENDS_CHANGED } from '../friendTools.js';
 import { buildGroupsPanel } from './groupsView.js';
 import { buildRankingPanel } from './rankingView.js';
 
 // Pantalla de amigos (solo con cuenta) y, con la misma pantalla, «Grupos» y «Ranking»: no hay pestañas,
 // a Grupos y Ranking se llega desde sus tarjetas del inicio. Con el modo online apagado solo explica y pide
 // aceptar el aviso. Con el modo encendido, Amigos muestra tus amigos, solicitudes, tu código y cómo agregar
-// a alguien. Arriba a la izquierda va «← Mis tareas» y a la derecha «Configuración de amigos» (reportar,
-// bloquear y los bloqueados), con el menú de siempre debajo; justo debajo del título va el botón de la
+// a alguien. Arriba a la izquierda va «← Mis tareas» y a la derecha el menú «Configuración» (reportar y
+// bloquear a un amigo y los bloqueados viven ahí, en friendTools.js); justo debajo del título va el botón de la
 // pantalla («Invitar amigos» en Amigos, «Crear grupo» en Grupos). Lo único que se ve de otra persona es su
 // apodo, su avatar y el nombre de su rango y, en el ranking mensual, cuántas tareas completó ese mes.
 
@@ -27,9 +28,6 @@ const loadLists = async () => {
   ]);
   return { friends, requests, blocks };
 };
-
-const blockText = (nickname) =>
-  `¿Bloquear a ${nickname ?? 'esta persona'}? Dejarán de ser amigos y no podrá enviarte solicitudes. No se entera de que la bloqueaste. Puedes desbloquearla en «Configuración de amigos».`;
 
 export async function buildFriends(tab = 'friends') {
   let state = await api.get('/online'); // { enabled, friend_code, ... } (si falla, main.js ofrece «Reintentar»)
@@ -345,96 +343,6 @@ export async function buildFriends(tab = 'friends') {
     );
   }
 
-  // ---------- Configuración de amigos ----------
-  async function reportFriend() {
-    const friend = await pickPerson({
-      title: 'Reportar a un amigo',
-      intro: 'Elige a quién quieres reportar.',
-      people: lists.friends,
-      actionLabel: 'Reportar',
-      empty: 'Aún no tienes amigos a quienes reportar.',
-    });
-    if (!friend) return;
-    const reason = await askReportReason({ nickname: friend.nickname });
-    if (!reason) return;
-    await perform({
-      run: () => api.post(`/online/friendships/${friend.id}/report`, { reason }),
-      success: 'Reporte enviado. Gracias por avisar.',
-    });
-  }
-
-  async function blockFriend() {
-    const friend = await pickPerson({
-      title: 'Bloquear a un amigo',
-      intro: 'Elige a quién quieres bloquear.',
-      people: lists.friends,
-      actionLabel: 'Bloquear',
-      danger: true,
-      empty: 'Aún no tienes amigos a quienes bloquear.',
-    });
-    if (!friend) return;
-    await perform({
-      confirmText: blockText(friend.nickname),
-      run: () => api.post(`/online/friendships/${friend.id}/block`),
-      success: 'Persona bloqueada',
-    });
-  }
-
-  // Lista de bloqueados dentro de una ventana; al desbloquear se actualiza en su lugar.
-  function openBlocked() {
-    return openDialog({
-      title: 'Personas bloqueadas',
-      className: 'notice-dialog',
-      build: (close) => {
-        const box = h('div', { class: 'stack' });
-        function draw() {
-          box.replaceChildren(
-            lists.blocks.length === 0
-              ? h('p', { class: 'muted' }, 'No tienes a nadie bloqueado.')
-              : list(
-                  lists.blocks.map((block) =>
-                    item(
-                      person(block),
-                      h(
-                        'div',
-                        { class: 'person-actions' },
-                        h(
-                          'button',
-                          {
-                            type: 'button',
-                            class: 'btn btn-ghost',
-                            'aria-label': `Desbloquear a ${block.nickname ?? 'esta persona'}`,
-                            onclick: async (event) => {
-                              event.currentTarget.disabled = true;
-                              try {
-                                await api.delete(`/online/blocks/${block.id}`);
-                                toast('Persona desbloqueada', 'success');
-                              } catch (error) {
-                                toast(userMessage(error), 'error');
-                              }
-                              try {
-                                lists = await loadLists();
-                              } catch (error) {
-                                toast(userMessage(error), 'error');
-                              }
-                              draw();
-                              renderContent();
-                            },
-                          },
-                          'Desbloquear',
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-          );
-        }
-        draw();
-        return [box, h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => close() }, 'Cerrar')];
-      },
-    });
-  }
-
   // ---------- Armado ----------
   // Botón principal de la pantalla, debajo del título. Sin modo online, o sin el aviso vigente aceptado en
   // Grupos, no hay nada que hacer y la fila se oculta.
@@ -452,18 +360,7 @@ export async function buildFriends(tab = 'friends') {
   function renderTop() {
     nav?.destroy();
     const back = h('a', { class: 'back', href: '#/' }, '← Mis tareas');
-    nav =
-      state.enabled && tab === 'friends'
-        ? createNavMenu({
-            label: 'Configuración de amigos',
-            icon: '⚙',
-            extraItems: [
-              { label: 'Reportar a un amigo', onclick: withNotice(reportFriend) },
-              { label: 'Bloquear a un amigo', onclick: blockFriend },
-              { label: 'Personas bloqueadas', onclick: openBlocked },
-            ],
-          })
-        : createNavMenu();
+    nav = createNavMenu();
     top.replaceChildren(back, nav.el);
   }
 
@@ -531,5 +428,23 @@ export async function buildFriends(tab = 'friends') {
   renderTop();
   renderContent();
 
-  return { el, cleanup: () => nav?.destroy() };
+  // «Bloquear» y «Desbloquear» del menú Configuración cambian estas listas: se recargan si hay algo que mostrar
+  async function onFriendsChanged() {
+    if (!state.enabled || tab !== 'friends' || busy) return;
+    try {
+      lists = await loadLists();
+      renderContent();
+    } catch (error) {
+      toast(userMessage(error), 'error');
+    }
+  }
+  window.addEventListener(FRIENDS_CHANGED, onFriendsChanged);
+
+  return {
+    el,
+    cleanup: () => {
+      nav?.destroy();
+      window.removeEventListener(FRIENDS_CHANGED, onFriendsChanged);
+    },
+  };
 }

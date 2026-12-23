@@ -12,6 +12,7 @@ import profileRouter from './profile.js';
 import onlineRouter from './online.js';
 import groupsRouter from './groups.js';
 import accountRouter from './account.js';
+import errorReportsRouter from './errorReports.js';
 
 const router = Router();
 
@@ -39,5 +40,6 @@ router.use('/profile', profileRouter);
 router.use('/online', onlineRouter);
 router.use('/groups', groupsRouter);
 router.use('/account', accountRouter);
+router.use('/error-reports', errorReportsRouter);
 
 export default router;

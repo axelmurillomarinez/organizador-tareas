@@ -30,7 +30,7 @@ ok('el botón de la tarjeta de amigos dice «Agregar amigos» y abre #/friends',
 ok('la pantalla Amigos ya no tiene pestañas', !/tabsEl|renderTabs|segmented tabs|class: 'segment'/.test(friends));
 ok('«Invitar amigos» y «Crear grupo» van debajo del título, no en la barra superior', /actionEl/.test(friends) && /'Invitar amigos'/.test(friends) && /'Crear grupo'/.test(friends) && !/top\.replaceChildren\([^)]*Invitar amigos/.test(friends));
 ok('la barra superior de las tres pantallas lleva «← Mis tareas»', /const back = h\('a', \{ class: 'back', href: '#\/' \}, '← Mis tareas'\);[\s\S]*top\.replaceChildren\(back, nav\.el\)/.test(friends));
-ok('«Configuración de amigos» sigue en Amigos hasta la fase 3', /label: 'Configuración de amigos'/.test(friends));
+ok('la pantalla Amigos ya no tiene su propio menú «Configuración de amigos» (fase 3: va en el menú Configuración)', !/Configuración de amigos/.test(friends) && /nav = createNavMenu\(\);/.test(friends));
 ok('Perfil ya no manda a la «pestaña Grupos»', !/pestaña/.test(profile) && /Ver grupos/.test(profile));
 ok('sw.js no cambió: no lista archivos, así que homeSocial.js no necesita registrarse', !/homeSocial/.test(sw));
 

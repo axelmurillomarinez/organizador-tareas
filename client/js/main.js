@@ -12,6 +12,9 @@ import { buildJoin, buildJoinLocal } from './views/joinView.js';
 import { TOKEN_PATTERN, savePendingInvite, clearPendingInvite, takePendingInvite } from './invite.js';
 import { resumeFocus, clearFocus } from './focus.js';
 import { LOCAL_MODE, LOCAL_USER_ID, enterLocalMode } from './local/mode.js';
+import { applyAccessibility } from './accessibility.js';
+
+applyAccessibility(); // tamaño de texto, contraste y tema de este dispositivo, antes de dibujar nada
 
 const app = document.getElementById('app');
 

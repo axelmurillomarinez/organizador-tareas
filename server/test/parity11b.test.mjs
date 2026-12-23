@@ -14,7 +14,8 @@ const num = (re, text) => Number(text.match(re)?.[1]);
 const schema = read('db/schema.sql');
 const HEADER = '-- Tareas de clase (fase 11B)';
 const start = schema.lastIndexOf('-- ----', schema.indexOf(HEADER));
-const block = schema.slice(start).trimEnd() + '\n';
+const end = schema.lastIndexOf('-- ----', schema.indexOf('-- Reportar un error (fase 3 del rediseño)')); // la fase 3 del rediseño va después
+const block = schema.slice(start, end).trimEnd() + '\n';
 const code = noComments(block);
 const migration = read('server/test/fixtures/migracion-fase-11b-tareas-clase.sql');
 const migCode = noComments(migration);
@@ -29,7 +30,7 @@ const fnBlock = (text, name) => text.match(new RegExp(`(?:^--[^\\n]*\\n)*create 
 const FNS = ['create_class_task', 'delete_class_task', 'list_class_tasks', 'add_class_task'];
 
 // ---- el bloque del schema y la migración
-ok('el bloque de la fase 11B está al final del schema, después del de la 11A', start > schema.indexOf('-- Clases y maestros (fase 11A)') && block.includes('create or replace function public.add_class_task'));
+ok('el bloque de la fase 11B está después del de la 11A en el schema', start > schema.indexOf('-- Clases y maestros (fase 11A)') && block.includes('create or replace function public.add_class_task'));
 ok('la migración trae el bloque entero, tal cual (comentarios incluidos)', migration.includes(block), 'diferencias');
 ok('la migración trae las 4 funciones idénticas al schema', FNS.every((f) => migration.includes(fnBlock(block, f))));
 ok('la migración dice que se corre ANTES de publicar, que se puede repetir, que pide la 11A y que no modifica ni borra filas', /ANTES de publicar/.test(migration) && /más de una vez/.test(migration) && /fase 11A/.test(migration) && /NO modifica ni borra ninguna fila/.test(migration));

@@ -199,7 +199,7 @@ export async function buildGroupsPanel() {
             kind: 'btn-danger',
             ariaLabel: `Bloquear a ${name}`,
             onclick: () => {
-              if (!confirm(`¿Bloquear a ${name}? No se verán en los grupos y, si son amigos, dejarán de serlo. No se entera de que la bloqueaste. Puedes desbloquearla en «Configuración de amigos».`)) return;
+              if (!confirm(`¿Bloquear a ${name}? No se verán en los grupos y, si son amigos, dejarán de serlo. No se entera de que la bloqueaste. Puedes desbloquearla en «Configuración», «Personas bloqueadas».`)) return;
               run(() => api.post(`/groups/members/${m.id}/block`), 'Persona bloqueada');
             },
           }),
