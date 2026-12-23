@@ -1271,6 +1271,17 @@ a.segment {
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
+/* Temario de una clase: respeta los saltos de línea del maestro y, si es muy largo, se desplaza dentro de la tarjeta */
+.syllabus {
+  margin: 0;
+  max-height: 14rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  background: var(--accent-soft);
+  border-radius: 10px;
+}
 .invite-notice {
   margin: 0;
   background: var(--accent-soft);

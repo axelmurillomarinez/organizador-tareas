@@ -149,15 +149,16 @@ const GROUP = '7e8f9a0b-2c3d-4e5f-9a0b-1c2d3e4f5a6b';
 // ---------------------------------------------------------------- grupos: listar y crear
 {
   const rows = [
-    { id: 'b', name: 'Zoología', is_creator: false, code: 'SECRETO1', member_count: 3 },
+    { id: 'b', name: 'Zoología', is_creator: false, code: 'SECRETO1', member_count: 3, is_class: false, syllabus: 'no debería salir' },
     { id: 'a', name: 'álgebra', is_creator: true, code: 'ABCD2345', member_count: 5, creator_id: 'x' },
-    { id: 'c', name: 'Biología', is_creator: false, code: null, member_count: 1 },
+    { id: 'c', name: 'Biología', is_creator: false, code: null, member_count: 1, is_class: true, syllabus: 'Unidad 1' },
   ];
   const db = mockDb({ list_groups: data(rows) });
   const r = await groupsSvc.listGroups(db);
   ok('grupos: orden alfabético en español', r.map((g) => g.name).join('|') === 'álgebra|Biología|Zoología', JSON.stringify(r));
   ok('grupos: el código solo sale al creador (aunque la base lo enviara a otro)', r[0].code === 'ABCD2345' && r.slice(1).every((g) => g.code === null), JSON.stringify(r));
-  ok('grupos: solo campos conocidos', r.every((g) => JSON.stringify(Object.keys(g)) === '["id","name","is_creator","code","member_count"]'), JSON.stringify(r));
+  ok('grupos: solo campos conocidos', r.every((g) => JSON.stringify(Object.keys(g)) === '["id","name","is_creator","is_class","syllabus","code","member_count"]'), JSON.stringify(r));
+  ok('grupos: is_class y temario solo cuentan en una clase (un grupo normal nunca trae temario)', r[0].is_class === false && r[0].syllabus === null && r[1].is_class === true && r[1].syllabus === 'Unidad 1' && r[2].is_class === false && r[2].syllabus === null, JSON.stringify(r));
   const none = await groupsSvc.listGroups(mockDb({ list_groups: data(null) }));
   ok('grupos: sin datos → lista vacía', Array.isArray(none) && none.length === 0);
 }
@@ -241,15 +242,95 @@ const GROUP = '7e8f9a0b-2c3d-4e5f-9a0b-1c2d3e4f5a6b';
   ok('expulsar: no creador o miembro inexistente → 404', nf.status === 404);
 }
 
+// ---------------------------------------------------------------- clases y maestros (fase 11A)
+{
+  const TCODE = 'ABCD-EFGH-JKLM';
+  ok('maestro: teacher_state sin datos → no es maestro', JSON.stringify(await groupsSvc.getTeacherState(mockDb({ teacher_state: data(null) }))) === '{"is_teacher":false}');
+  const st = mockDb({ teacher_state: data({ is_teacher: true, user_id: 'x' }) });
+  ok('maestro: teacher_state → solo is_teacher', JSON.stringify(await groupsSvc.getTeacherState(st)) === '{"is_teacher":true}' && JSON.stringify(st.calls) === '[["teacher_state",{}]]');
+  const db = mockDb({ become_teacher: data({ ok: true }) });
+  const r = await groupsSvc.becomeTeacher(db, { code: ' abcd efgh-jklm ' });
+  ok('maestro: normaliza el código (sin guiones ni espacios, en mayúsculas) y responde is_teacher', db.calls[0][0] === 'become_teacher' && db.calls[0][1].p_code === 'ABCDEFGHJKLM' && JSON.stringify(r) === '{"is_teacher":true}', JSON.stringify([db.calls, r]));
+  for (const bad of [undefined, null, 5, '', 'ABCD', 'ABCDEFGHJKL', 'ABCDEFGHJKLMN', '----', 'x'.repeat(41), 'ABCD-EFGH-JKLM' + ' '.repeat(40), ['ABCDEFGHJKLM']]) {
+    const db2 = mockDb({});
+    const o = await outcome(() => groupsSvc.becomeTeacher(db2, { code: bad }));
+    ok(`maestro: código inválido ${JSON.stringify(bad)?.slice(0, 14)} → 400 sin llamar a la base`, o.status === 400 && db2.calls.length === 0, JSON.stringify(o));
+  }
+  ok('maestro: sin cuerpo → 400', (await outcome(() => groupsSvc.becomeTeacher(mockDb({}), undefined))).status === 400);
+  const exp = { bad_teacher_code: [404, /código de maestro/], already_teacher: [409, /ya es de maestro/], too_many_attempts: [403, /demasiados/] };
+  for (const [reason, [status, re]] of Object.entries(exp)) {
+    const o = await outcome(() => groupsSvc.becomeTeacher(mockDb({ become_teacher: data({ ok: false, reason }) }), { code: TCODE }));
+    ok(`maestro: ${reason} → ${status}`, o.status === status && re.test(o.message), JSON.stringify(o));
+    ok(`maestro: el mensaje de ${reason} no repite el código`, !o.message.includes('ABCD') && !o.message.includes('JKLM'));
+  }
+  ok('maestro: sesión inválida → 401', (await outcome(() => groupsSvc.becomeTeacher(mockDb({ become_teacher: rpcError('28000') }), { code: TCODE }))).status === 401);
+  ok('maestro: new_teacher_code no se puede pedir desde el servidor', !/new_teacher_code/.test(JSON.stringify(Object.keys(groupsSvc))) && !/new_teacher_code/.test(await (await import('node:fs/promises')).readFile(`${TMP}/src/services/groups.service.js`, 'utf8').then((t) => t.replace(/\/\/.*$/gm, ''))));
+}
+{
+  const db = mockDb({ create_class: data({ ok: true, id: GROUP, name: 'Matemáticas 3A', code: 'ABCD2345', creator_id: 'x' }) });
+  const r = await groupsSvc.createClass(db, { name: ' Matemáticas 3A' });
+  ok('crear clase: devuelve id, nombre y código', JSON.stringify(r) === JSON.stringify({ id: GROUP, name: 'Matemáticas 3A', code: 'ABCD2345' }), JSON.stringify(r));
+  ok('crear clase: llama a create_class con el nombre tal cual (la base lo limpia)', JSON.stringify(db.calls) === JSON.stringify([['create_class', { p_name: ' Matemáticas 3A' }]]));
+  for (const bad of [undefined, null, 5, ['x'], 'x'.repeat(201)]) {
+    const db2 = mockDb({});
+    const o = await outcome(() => groupsSvc.createClass(db2, { name: bad }));
+    ok(`crear clase: nombre inválido ${JSON.stringify(bad)?.slice(0, 12)} → 400 sin llamar a la base`, o.status === 400 && db2.calls.length === 0, JSON.stringify(o));
+  }
+  const exp = { not_teacher: 403, too_many_classes: 409, bad_name: 400, name_chars: 400, name_not_allowed: 400, online_off: 409, code_unavailable: 503 };
+  for (const [reason, status] of Object.entries(exp)) {
+    const o = await outcome(() => groupsSvc.createClass(mockDb({ create_class: data({ ok: false, reason }) }), { name: 'x' }));
+    ok(`crear clase: ${reason} → ${status}`, o.status === status && o.message.length > 10, JSON.stringify(o));
+  }
+  ok('crear clase: too_many_classes dice 10', /10 clases/.test((await outcome(() => groupsSvc.createClass(mockDb({ create_class: data({ ok: false, reason: 'too_many_classes' }) }), { name: 'x' }))).message));
+}
+{
+  const db = mockDb({ set_class_syllabus: data({ ok: true }) });
+  const r = await groupsSvc.setSyllabus(db, GROUP, { syllabus: 'Unidad 1\nUnidad 2' });
+  ok('temario: llama a set_class_syllabus con el grupo y el texto', JSON.stringify(r) === '{"ok":true}' && JSON.stringify(db.calls) === JSON.stringify([['set_class_syllabus', { p_group_id: GROUP, p_text: 'Unidad 1\nUnidad 2' }]]), JSON.stringify(db.calls));
+  const dbn = mockDb({ set_class_syllabus: data({ ok: true }) });
+  await groupsSvc.setSyllabus(dbn, GROUP, { syllabus: null });
+  await groupsSvc.setSyllabus(dbn, GROUP, {});
+  ok('temario: null o sin campo → manda null (quita el temario)', dbn.calls.every((c) => c[1].p_text === null) && dbn.calls.length === 2);
+  for (const bad of [5, true, ['x'], { a: 1 }, 'a'.repeat(10001)]) {
+    const db2 = mockDb({});
+    const o = await outcome(() => groupsSvc.setSyllabus(db2, GROUP, { syllabus: bad }));
+    ok(`temario: valor inválido ${JSON.stringify(bad)?.slice(0, 12)} → 400 sin llamar a la base`, o.status === 400 && db2.calls.length === 0, JSON.stringify(o));
+  }
+  ok('temario: id inválido → 400 sin llamar a la base', (await outcome(() => groupsSvc.setSyllabus(mockDb({}), 'no-es-uuid', { syllabus: 'x' }))).status === 400);
+  const long = await outcome(() => groupsSvc.setSyllabus(mockDb({ set_class_syllabus: data({ ok: false, reason: 'bad_syllabus' }) }), GROUP, { syllabus: 'a'.repeat(5001) }));
+  ok('temario: la base manda sobre el tope de 5000 → 400 con mensaje', long.status === 400 && /5000/.test(long.message), JSON.stringify(long));
+  for (const [reason, status] of Object.entries({ not_teacher: 403, not_found: 404 })) {
+    const o = await outcome(() => groupsSvc.setSyllabus(mockDb({ set_class_syllabus: data({ ok: false, reason }) }), GROUP, { syllabus: 'x' }));
+    ok(`temario: ${reason} → ${status}`, o.status === status, JSON.stringify(o));
+  }
+}
+{
+  const fakeRes = () => ({ statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } });
+  const find = (method, path) => groupsRouter.routes.find((r) => r.method === method && r.path === path).handlers.at(-1);
+  let res = fakeRes();
+  await find('POST', '/classes')({ db: mockDb({ create_class: data({ ok: true, id: GROUP, name: 'X', code: 'ABCD2345' }) }), body: { name: 'X' } }, res);
+  ok('POST /groups/classes responde 201 con la clase', res.statusCode === 201 && res.body.code === 'ABCD2345', JSON.stringify(res));
+  res = fakeRes();
+  await find('GET', '/teacher')({ db: mockDb({ teacher_state: data({ is_teacher: true }) }) }, res);
+  ok('GET /groups/teacher responde is_teacher', res.statusCode === 200 && res.body.is_teacher === true);
+  res = fakeRes();
+  await find('POST', '/teacher')({ db: mockDb({ become_teacher: data({ ok: true }) }), body: { code: 'ABCD-EFGH-JKLM' } }, res);
+  ok('POST /groups/teacher responde 200 con is_teacher', res.statusCode === 200 && res.body.is_teacher === true);
+  res = fakeRes();
+  await find('PUT', '/:id/syllabus')({ db: mockDb({ set_class_syllabus: data({ ok: true }) }), params: { id: GROUP }, body: { syllabus: 'x' } }, res);
+  ok('PUT /groups/:id/syllabus responde ok', res.statusCode === 200 && res.body.ok === true);
+  ok('las rutas del maestro no llevan el código en la URL', !groupsRouter.routes.some((r) => /teacher/.test(r.path ?? '') && /:/.test(r.path)));
+}
+
 // ---------------------------------------------------------------- rutas
 {
   const find = (router, method, path) => router.routes.find((r) => r.method === method && r.path === path);
   const need = [['POST', '/invite'], ['DELETE', '/invite'], ['POST', '/invite/preview'], ['POST', '/invite/accept'], ['POST', '/friendships/:id/report']];
   for (const [m, p] of need) ok(`ruta online ${m} ${p}`, Boolean(find(onlineRouter, m, p)));
   ok('ninguna ruta de invitación lleva el token en la URL', !onlineRouter.routes.some((r) => /token/i.test(r.path ?? '')));
-  const gneed = [['GET', '/'], ['POST', '/'], ['POST', '/join'], ['GET', '/:id/members'], ['POST', '/:id/leave'], ['POST', '/:id/code'], ['POST', '/members/:memberId/expel'], ['POST', '/members/:memberId/block'], ['POST', '/members/:memberId/report']];
+  const gneed = [['GET', '/'], ['POST', '/'], ['GET', '/teacher'], ['POST', '/teacher'], ['POST', '/classes'], ['PUT', '/:id/syllabus'], ['POST', '/join'], ['GET', '/:id/members'], ['POST', '/:id/leave'], ['POST', '/:id/code'], ['POST', '/members/:memberId/expel'], ['POST', '/members/:memberId/block'], ['POST', '/members/:memberId/report']];
   for (const [m, p] of gneed) ok(`ruta grupos ${m} ${p}`, Boolean(find(groupsRouter, m, p)));
-  ok('grupos: no hay rutas DELETE ni PUT/PATCH (solo las acordadas)', groupsRouter.routes.length === gneed.length, String(groupsRouter.routes.length));
+  ok('grupos: no hay rutas DELETE ni PATCH y el único PUT es el temario (solo las acordadas)', groupsRouter.routes.length === gneed.length, String(groupsRouter.routes.length));
   ok('ninguna ruta de grupos lleva el código en la URL', !groupsRouter.routes.some((r) => /code$/.test(r.path) && r.method === 'GET'));
   const use = indexRouter.routes.filter((r) => r.method === 'USE');
   const iAuth = use.findIndex((r) => r.args[0] === requireAuth);

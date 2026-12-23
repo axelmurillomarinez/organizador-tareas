@@ -54,8 +54,14 @@ const REASONS = {
   name_not_allowed: [400, 'Ese nombre no está permitido. Elige otro'],
   too_many_created: [409, 'Ya creaste 3 grupos (el máximo). Sal de alguno para crear otro'],
   too_many_groups: [409, 'Ya estás en 5 grupos (el máximo). Sal de alguno para entrar a otro'],
-  group_full: [409, 'Ese grupo ya está lleno (máximo 40 personas)'],
+  group_full: [409, 'Ese grupo ya está lleno (máximo 40 personas, 60 en una clase)'],
   already_member: [409, 'Ya estás en ese grupo'],
+  // Clases y maestros (fase 11A)
+  not_teacher: [403, 'Solo los maestros pueden hacer esto'],
+  already_teacher: [409, 'Tu cuenta ya es de maestro'],
+  bad_teacher_code: [404, 'Ese código de maestro no es válido o ya se usó. Pídele uno nuevo a quien administra la app'],
+  too_many_classes: [409, 'Ya creaste 10 clases (el máximo). Borra alguna para crear otra'],
+  bad_syllabus: [400, 'El temario puede tener hasta 5000 caracteres'],
   // Borrar la cuenta (403 y no 401: un 401 cerraría la sesión; ni 429, que el cliente traduce a «espera unos segundos»)
   wrong_password: [403, 'La contraseña no es correcta'],
   too_many_password_attempts: [403, 'Escribiste mal la contraseña demasiadas veces. Espera 15 minutos e inténtalo de nuevo'],

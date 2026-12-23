@@ -224,24 +224,25 @@ export function askReportReason({ nickname }) {
   });
 }
 
-// ---------- Crear un grupo ----------
+// ---------- Crear un grupo (o una clase, si es maestro) ----------
 // onCreate(nombre) debe crear el grupo y devolver su resultado, o lanzar un error con mensaje (se
 // muestra aquí y la ventana sigue abierta para corregir). Devuelve ese resultado, o undefined si cancela.
-export function askCreateGroup({ onCreate }) {
+export function askCreateGroup({ onCreate, isClass = false }) {
+  const noun = isClass ? 'clase' : 'grupo';
   return openDialog({
-    title: 'Crear un grupo',
+    title: isClass ? 'Crear una clase' : 'Crear un grupo',
     build: (close) => {
       const input = h('input', {
         type: 'text',
         id: 'group-name',
         maxlength: 40,
         autocomplete: 'off',
-        placeholder: 'Ej. Cálculo 3B',
+        placeholder: isClass ? 'Ej. Matemáticas 3A' : 'Ej. Cálculo 3B',
         'aria-describedby': 'group-name-hint group-name-error',
         oninput: update,
       });
       const error = h('p', { class: 'form-error', id: 'group-name-error', role: 'alert', hidden: true });
-      const create = h('button', { type: 'submit', class: 'btn btn-primary btn-block', disabled: true }, 'Crear grupo');
+      const create = h('button', { type: 'submit', class: 'btn btn-primary btn-block', disabled: true }, `Crear ${noun}`);
       let busy = false;
       function update() {
         create.disabled = busy || input.value.trim() === '';
@@ -260,24 +261,142 @@ export function askCreateGroup({ onCreate }) {
           error.hidden = false;
         } finally {
           busy = false;
-          create.textContent = 'Crear grupo';
+          create.textContent = `Crear ${noun}`;
           create.disabled = input.value.trim() === '';
         }
       }
       return h(
         'form',
         { class: 'stack', novalidate: true, onsubmit: submit },
-        h('p', { class: 'muted small' }, 'Recibirás un código para compartir con tu clase o tu grupo. Puedes crear hasta 3 grupos y estar en hasta 5.'),
+        h(
+          'p',
+          { class: 'muted small' },
+          isClass
+            ? 'Recibirás un código para compartir con tus alumnos (hasta 60 por clase). Puedes crear hasta 10 clases.'
+            : 'Recibirás un código para compartir con tu clase o tu grupo. Puedes crear hasta 3 grupos y estar en hasta 5.',
+        ),
         h(
           'div',
           { class: 'field' },
-          h('label', { for: 'group-name' }, 'Nombre del grupo'),
+          h('label', { for: 'group-name' }, isClass ? 'Nombre de la clase' : 'Nombre del grupo'),
           input,
           // Misma regla que db/schema.sql (group_name_is_valid) y que los apodos
           h('p', { class: 'muted small', id: 'group-name-hint' }, 'Letras, números, espacios y . _ - (hasta 40 caracteres).'),
           error,
         ),
         create,
+        h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => close() }, 'Cancelar'),
+      );
+    },
+  });
+}
+
+// ---------- Código de maestro ----------
+// onSubmit(código) debe canjearlo y devolver algo (o lanzar un error con mensaje: se muestra aquí y la ventana
+// sigue abierta). Devuelve ese resultado, o undefined si cancela. El código nunca se guarda en el navegador.
+export function askTeacherCode({ onSubmit }) {
+  return openDialog({
+    title: 'Soy maestro',
+    build: (close) => {
+      const input = h('input', {
+        type: 'text',
+        id: 'teacher-code',
+        maxlength: 14,
+        autocomplete: 'off',
+        autocapitalize: 'characters',
+        spellcheck: 'false',
+        placeholder: 'ABCD-EFGH-JKLM',
+        'aria-describedby': 'teacher-code-hint teacher-code-error',
+        oninput: update,
+      });
+      const error = h('p', { class: 'form-error', id: 'teacher-code-error', role: 'alert', hidden: true });
+      const send = h('button', { type: 'submit', class: 'btn btn-primary btn-block', disabled: true }, 'Activar cuenta de maestro');
+      let busy = false;
+      function update() {
+        send.disabled = busy || input.value.trim() === '';
+        error.hidden = true;
+      }
+      async function submit(event) {
+        event.preventDefault();
+        if (busy || input.value.trim() === '') return;
+        busy = true;
+        send.textContent = 'Comprobando…';
+        update();
+        try {
+          close(await onSubmit(input.value));
+        } catch (err) {
+          error.textContent = userMessage(err);
+          error.hidden = false;
+        } finally {
+          busy = false;
+          send.textContent = 'Activar cuenta de maestro';
+          send.disabled = input.value.trim() === '';
+        }
+      }
+      return h(
+        'form',
+        { class: 'stack', novalidate: true, onsubmit: submit },
+        h('p', { class: 'muted small' }, 'Con un código de maestro puedes crear clases y escribir su temario. Te lo da quien administra la app y sirve una sola vez.'),
+        h('div', { class: 'field' }, h('label', { for: 'teacher-code' }, 'Código de maestro'), input, h('p', { class: 'muted small', id: 'teacher-code-hint' }, 'No lo compartas ni lo publiques.'), error),
+        send,
+        h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => close() }, 'Cancelar'),
+      );
+    },
+  });
+}
+
+// ---------- Temario de una clase ----------
+export const SYLLABUS_MAX = 5000; // mismo tope que db/schema.sql (study_groups_syllabus_check)
+
+// onSave(texto) guarda el temario (o lanza un error con mensaje: se muestra aquí y la ventana sigue abierta).
+// Devuelve { text } con lo guardado (texto vacío = sin temario), o undefined si cancela.
+export function askSyllabus({ name, text, onSave }) {
+  return openDialog({
+    title: `Temario de ${name}`,
+    build: (close) => {
+      const area = h('textarea', {
+        id: 'syllabus',
+        rows: 10,
+        maxlength: SYLLABUS_MAX,
+        spellcheck: 'true',
+        'aria-describedby': 'syllabus-count syllabus-error',
+        oninput: update,
+      });
+      area.value = text ?? '';
+      const count = h('p', { class: 'muted small', id: 'syllabus-count' });
+      const error = h('p', { class: 'form-error', id: 'syllabus-error', role: 'alert', hidden: true });
+      const save = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, 'Guardar temario');
+      let busy = false;
+      function update() {
+        count.textContent = `${area.value.length} de ${SYLLABUS_MAX} caracteres`;
+        save.disabled = busy;
+        error.hidden = true;
+      }
+      async function submit(event) {
+        event.preventDefault();
+        if (busy) return;
+        busy = true;
+        save.textContent = 'Guardando…';
+        update();
+        try {
+          await onSave(area.value);
+          close({ text: area.value.trim() });
+        } catch (err) {
+          error.textContent = userMessage(err);
+          error.hidden = false;
+        } finally {
+          busy = false;
+          save.textContent = 'Guardar temario';
+          save.disabled = false;
+        }
+      }
+      update();
+      return h(
+        'form',
+        { class: 'stack', novalidate: true, onsubmit: submit },
+        h('p', { class: 'muted small' }, 'Lo ven todos los alumnos de la clase. Es una sola materia: escribe las unidades o temas, uno por línea.'),
+        h('div', { class: 'field' }, h('label', { for: 'syllabus' }, 'Temario'), area, count, error),
+        save,
         h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => close() }, 'Cancelar'),
       );
     },

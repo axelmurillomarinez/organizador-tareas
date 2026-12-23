@@ -2,11 +2,12 @@ import { api } from '../api.js';
 import { userMessage } from '../errors.js';
 import { h, toast } from '../ui.js';
 import { copyText } from '../invite.js';
-import { person, askReportReason, askCreateGroup } from '../socialDialogs.js';
+import { person, askReportReason, askCreateGroup, askSyllabus } from '../socialDialogs.js';
 
 // Pestaña «Grupos» de la pantalla Amigos: grupos o clases con código. Entre miembros solo se ve el
 // apodo, el avatar y el nombre de rango. El código solo lo ve el creador. Estar en un grupo no hace
-// amigos a sus miembros.
+// amigos a sus miembros. Una CLASE (fase 11A) es un grupo de un maestro: su creador sale como «Maestro»,
+// lleva un temario que ven todos y, si el maestro sale, se borra para todos.
 
 const formatCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
 const plural = (n) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
@@ -14,6 +15,8 @@ const plural = (n) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
 // Devuelve { el, createGroup }: createGroup lo usa el botón «Crear grupo» de la barra superior.
 export async function buildGroupsPanel() {
   let groups = await api.get('/groups'); // si falla, main.js ofrece «Reintentar»
+  // Si no se puede saber (error de red o servidor sin la fase 11A), se trata como alumno: solo falta el botón «Crear clase»
+  const isTeacher = await api.get('/groups/teacher').then((t) => t.is_teacher === true, () => false);
   let openId = null; // grupo con los miembros desplegados
   let members = [];
   let busy = false;
@@ -84,7 +87,7 @@ export async function buildGroupsPanel() {
     const name = m.nickname ?? 'esta persona';
     const tags = [
       h('span', { class: 'chip chip-accent' }, m.rank_name ?? 'Sin rango'),
-      m.is_creator && h('span', { class: 'chip' }, 'Creador'),
+      m.is_creator && h('span', { class: 'chip' }, group.is_class ? 'Maestro' : 'Creador'),
       m.is_me && h('span', { class: 'chip' }, 'Tú'),
     ];
     return h(
@@ -123,36 +126,72 @@ export async function buildGroupsPanel() {
     );
   }
 
+  async function editSyllabus(group) {
+    if (busy) return;
+    const saved = await askSyllabus({ name: group.name, text: group.syllabus, onSave: (text) => api.put(`/groups/${group.id}/syllabus`, { syllabus: text }) });
+    if (!saved) return;
+    toast(saved.text ? 'Temario guardado' : 'Temario quitado', 'success');
+    await run(async () => {});
+  }
+
+  function syllabusBlock(group) {
+    return h(
+      'div',
+      { class: 'stack' },
+      h('h3', { class: 'card-sub' }, 'Temario'),
+      group.syllabus
+        ? h('p', { class: 'syllabus', tabindex: '0', role: 'region', 'aria-label': `Temario de ${group.name}` }, group.syllabus)
+        : h('p', { class: 'muted' }, group.is_creator ? 'Aún no escribes el temario.' : 'El maestro aún no escribe el temario.'),
+      group.is_creator && h('div', { class: 'row' }, button(group.syllabus ? 'Editar temario' : 'Escribir temario', { onclick: () => editSyllabus(group) })),
+    );
+  }
+
+  function leaveButton(group) {
+    if (group.is_class && group.is_creator) {
+      return button('Borrar clase', {
+        kind: 'btn-danger',
+        ariaLabel: `Borrar la clase ${group.name}`,
+        onclick: () => {
+          if (!confirm(`Si borras «${group.name}», la clase se borra para todos sus alumnos y no se puede deshacer. ¿Borrarla?`)) return;
+          run(() => api.post(`/groups/${group.id}/leave`), 'Clase borrada');
+        },
+      });
+    }
+    return button(group.is_class ? 'Salir de la clase' : 'Salir del grupo', {
+      ariaLabel: `${group.is_class ? 'Salir de la clase' : 'Salir del grupo'} ${group.name}`,
+      onclick: () => {
+        const text = group.is_creator
+          ? `Eres el creador de «${group.name}». Si sales, el grupo pasará a la persona que lleva más tiempo en él (o se borrará si no queda nadie). ¿Salir?`
+          : `¿Salir de «${group.name}»? Podrás volver con el código ${group.is_class ? 'de la clase' : 'del grupo'}.`;
+        if (!confirm(text)) return;
+        run(() => api.post(`/groups/${group.id}/leave`), group.is_class ? 'Saliste de la clase' : 'Saliste del grupo');
+      },
+    });
+  }
+
   function groupCard(group) {
     const open = openId === group.id;
     return h(
       'section',
-      { class: 'card stack', 'aria-label': `Grupo ${group.name}` },
+      { class: 'card stack', 'aria-label': `${group.is_class ? 'Clase' : 'Grupo'} ${group.name}` },
       h(
         'div',
         { class: 'card-head' },
         h('h2', { class: 'group-name' }, group.name),
-        group.is_creator && h('span', { class: 'chip' }, 'Creador'),
+        (group.is_class || group.is_creator) &&
+          h('span', { class: 'tags' }, group.is_class && h('span', { class: 'chip chip-accent' }, 'Clase'), group.is_creator && h('span', { class: 'chip' }, group.is_class ? 'Maestro' : 'Creador')),
       ),
       h('p', { class: 'muted small' }, plural(group.member_count)),
+      group.is_class && syllabusBlock(group),
       h(
         'div',
         { class: 'row' },
         h(
           'button',
           { type: 'button', class: 'btn btn-primary', 'aria-expanded': String(open), onclick: () => toggleMembers(group) },
-          open ? 'Ocultar miembros' : 'Ver miembros',
+          `${open ? 'Ocultar' : 'Ver'} ${group.is_class ? 'alumnos' : 'miembros'}`,
         ),
-        button('Salir del grupo', {
-          ariaLabel: `Salir del grupo ${group.name}`,
-          onclick: () => {
-            const text = group.is_creator
-              ? `Eres el creador de «${group.name}». Si sales, el grupo pasará a la persona que lleva más tiempo en él (o se borrará si no queda nadie). ¿Salir?`
-              : `¿Salir de «${group.name}»? Podrás volver con el código del grupo.`;
-            if (!confirm(text)) return;
-            run(() => api.post(`/groups/${group.id}/leave`), 'Saliste del grupo');
-          },
-        }),
+        leaveButton(group),
       ),
       open &&
         (members.length === 0
@@ -166,8 +205,8 @@ export async function buildGroupsPanel() {
     return h(
       'div',
       { class: 'stack group-code' },
-      h('h3', { class: 'card-sub' }, 'Código del grupo'),
-      h('code', { class: 'friend-code', 'aria-label': `Código del grupo: ${group.code.split('').join(' ')}` }, formatCode(group.code)),
+      h('h3', { class: 'card-sub' }, group.is_class ? 'Código de la clase' : 'Código del grupo'),
+      h('code', { class: 'friend-code', 'aria-label': `Código ${group.is_class ? 'de la clase' : 'del grupo'}: ${group.code.split('').join(' ')}` }, formatCode(group.code)),
       h(
         'div',
         { class: 'row' },
@@ -187,7 +226,7 @@ export async function buildGroupsPanel() {
           },
         }),
       ),
-      h('p', { class: 'muted small' }, 'Compártelo solo con quienes quieras en el grupo. Quien lo tenga puede entrar; tú puedes expulsar a quien quieras.'),
+      h('p', { class: 'muted small' }, `Compártelo solo con quienes quieras en ${group.is_class ? 'la clase' : 'el grupo'}. Quien lo tenga puede entrar; tú puedes expulsar a quien quieras.`),
     );
   }
 
@@ -238,13 +277,24 @@ export async function buildGroupsPanel() {
     );
   }
 
+  function teacherCard() {
+    return h(
+      'section',
+      { class: 'card stack' },
+      h('h2', {}, 'Tus clases'),
+      h('p', { class: 'muted small' }, 'Eres maestro: crea una clase por materia (hasta 10). Tus alumnos entran con su código y ven el temario. Si sales o borras tu cuenta, la clase se borra para todos.'),
+      h('button', { type: 'button', class: 'btn btn-primary', onclick: createClass }, 'Crear clase'),
+    );
+  }
+
   function render() {
     el.replaceChildren(
+      ...(isTeacher ? [teacherCard()] : []),
       ...(groups.length === 0
         ? [h('section', { class: 'card stack' }, h('h2', {}, 'Grupos'), h('p', { class: 'muted' }, 'Aún no estás en ningún grupo. Crea uno con «Crear grupo» o únete con el código de tu clase.'))]
         : groups.map(groupCard)),
       joinForm(),
-      h('p', { class: 'muted small' }, 'Puedes crear hasta 3 grupos y estar en hasta 5, con un máximo de 40 personas por grupo. Los miembros ven tu apodo, tu avatar y tu rango.'),
+      h('p', { class: 'muted small' }, 'Puedes crear hasta 3 grupos y estar en hasta 5, con un máximo de 40 personas por grupo (60 en una clase). Los miembros ven tu apodo, tu avatar y tu rango.'),
     );
   }
 
@@ -254,6 +304,15 @@ export async function buildGroupsPanel() {
     if (!created) return;
     openId = created.id;
     toast(`Grupo «${created.name}» creado`, 'success');
+    await run(async () => {});
+  }
+
+  async function createClass() {
+    if (busy) return;
+    const created = await askCreateGroup({ isClass: true, onCreate: (name) => api.post('/groups/classes', { name }) });
+    if (!created) return;
+    openId = created.id;
+    toast(`Clase «${created.name}» creada`, 'success');
     await run(async () => {});
   }
 

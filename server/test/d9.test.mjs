@@ -148,7 +148,7 @@ for (const bad of [undefined, {}, { confirm: 'BORRAR' }, { confirm: 'BORRAR', pa
   const migration = read('server/test/fixtures/migracion-fase-9d.sql');
   const delFn = schema.match(/create or replace function public\.delete_my_account\(p_password text\)[\s\S]*?\n\$\$;/)[0];
   const grpFn = schema.match(/create or replace function public\.create_group\(p_name text\)[\s\S]*?\n\$\$;/)[0];
-  const ruleBlock = schema.slice(schema.indexOf('-- Nombres de grupo: caracteres permitidos (fase 9D)'));
+  const ruleBlock = schema.slice(schema.indexOf('-- Nombres de grupo: caracteres permitidos (fase 9D)'), schema.indexOf('-- Clases y maestros (fase 11A)')).replace(/(?:\n-- ?-*)+\s*$/, '\n');
   const sqlReasons = (t) => [...t.matchAll(/'reason',\s*'([a-z_]+)'/g)].map((m) => m[1]);
   const serverSrc = read('server/src/services/online.service.js');
   const known = new Set([...serverSrc.matchAll(/^\s{2}([a-z_]+):\s*\[\d{3},/gm)].map((m) => m[1]));

@@ -2,6 +2,10 @@ import { Router } from 'express';
 import {
   listGroups,
   createGroup,
+  createClass,
+  getTeacherState,
+  becomeTeacher,
+  setSyllabus,
   joinGroup,
   listMembers,
   leaveGroup,
@@ -20,6 +24,23 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
   res.status(201).json(await createGroup(req.db, req.body ?? {}));
+});
+
+// Maestros y clases (fase 11A)
+router.get('/teacher', async (req, res) => {
+  res.json(await getTeacherState(req.db));
+});
+
+router.post('/teacher', async (req, res) => {
+  res.json(await becomeTeacher(req.db, req.body ?? {}));
+});
+
+router.post('/classes', async (req, res) => {
+  res.status(201).json(await createClass(req.db, req.body ?? {}));
+});
+
+router.put('/:id/syllabus', async (req, res) => {
+  res.json(await setSyllabus(req.db, req.params.id, req.body ?? {}));
 });
 
 router.post('/join', async (req, res) => {

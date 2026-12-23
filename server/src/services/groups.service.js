@@ -6,11 +6,15 @@ import { rpc, rpcAction, assertId, cleanReason, sortByNickname } from './online.
 // «Invitaciones por enlace, reportes y grupos o clases»). Entre miembros solo se ve el apodo, el
 // avatar y el nombre de rango; nunca el correo, display_name ni las tareas. Los ids que salen son
 // los de la fila del grupo o del miembro, nunca el de la persona. El código del grupo solo se
-// devuelve al creador.
+// devuelve al creador. Una CLASE (fase 11A) es un grupo creado por un maestro, con un temario de
+// texto que ven todos sus miembros; el maestro es el creador. Para ser maestro hace falta un código
+// de un solo uso que genera quien administra la app (new_teacher_code, no se puede pedir desde aquí).
 
 const CODE_LENGTH = 8;
 const MAX_CODE_INPUT = 40;
 const MAX_NAME_INPUT = 200; // la base de datos acepta hasta 40; más de esto ni se envía
+const TEACHER_CODE_LENGTH = 12; // XXXX-XXXX-XXXX
+const MAX_SYLLABUS_INPUT = 10000; // la base de datos acepta hasta 5000 caracteres; más de esto ni se envía
 
 const collator = new Intl.Collator('es', { sensitivity: 'base' });
 
@@ -26,19 +30,55 @@ export async function listGroups(db) {
       id: g.id,
       name: g.name,
       is_creator: g.is_creator === true,
+      is_class: g.is_class === true,
+      syllabus: g.is_class === true ? (g.syllabus ?? null) : null,
       code: g.is_creator === true ? (g.code ?? null) : null,
       member_count: g.member_count ?? 0,
     }))
     .sort((a, b) => collator.compare(a.name, b.name) || a.id.localeCompare(b.id));
 }
 
-// body: { name }
-export async function createGroup(db, body = {}) {
+function cleanName(body) {
   if (typeof body.name !== 'string' || body.name.length > MAX_NAME_INPUT) {
     throw new HttpError(400, 'El nombre del grupo debe tener entre 1 y 40 caracteres');
   }
-  const result = await rpcAction(db, 'create_group', { p_name: body.name });
+  return body.name;
+}
+
+// body: { name }
+export async function createGroup(db, body = {}) {
+  const result = await rpcAction(db, 'create_group', { p_name: cleanName(body) });
   return { id: result.id, name: result.name, code: result.code };
+}
+
+// body: { name }. Solo maestros.
+export async function createClass(db, body = {}) {
+  const result = await rpcAction(db, 'create_class', { p_name: cleanName(body) });
+  return { id: result.id, name: result.name, code: result.code };
+}
+
+export async function getTeacherState(db) {
+  const data = await rpc(db, 'teacher_state', {});
+  return { is_teacher: data?.is_teacher === true };
+}
+
+// body: { code } con el código de maestro, con o sin guiones y en mayúsculas o minúsculas.
+export async function becomeTeacher(db, body = {}) {
+  if (typeof body.code !== 'string') throw new HttpError(400, 'Escribe tu código de maestro');
+  const code = body.code.length > MAX_CODE_INPUT ? '' : body.code.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (code.length !== TEACHER_CODE_LENGTH) throw new HttpError(400, `El código de maestro tiene ${TEACHER_CODE_LENGTH} caracteres`);
+  await rpcAction(db, 'become_teacher', { p_code: code });
+  return { is_teacher: true };
+}
+
+// body: { syllabus } con el texto (null o vacío lo quita). Solo el maestro de esa clase.
+export async function setSyllabus(db, groupId, body = {}) {
+  const text = body.syllabus ?? null;
+  if (text !== null && (typeof text !== 'string' || text.length > MAX_SYLLABUS_INPUT)) {
+    throw new HttpError(400, 'El temario puede tener hasta 5000 caracteres');
+  }
+  await rpcAction(db, 'set_class_syllabus', { p_group_id: assertId(groupId), p_text: text });
+  return { ok: true };
 }
 
 // body: { code } con el código del grupo, con o sin guion y en mayúsculas o minúsculas.

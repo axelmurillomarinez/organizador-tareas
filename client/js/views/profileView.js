@@ -8,6 +8,7 @@ import { signOut } from '../auth.js';
 import { stopFocus } from '../focus.js';
 import { CONFIRM_WORD } from '../privacyNotice.js';
 import { askDeleteAccount, openNoticeDialog } from '../onlineDialogs.js';
+import { askTeacherCode } from '../socialDialogs.js';
 
 // Pantalla de perfil: avatar y apodo. Se guarda con el botón «Guardar» (no hay guardado automático).
 // Aquí nunca se usa el correo ni display_name: el único nombre de la persona es su apodo.
@@ -159,6 +160,33 @@ export async function buildProfile() {
         h('button', { type: 'button', class: 'btn btn-danger btn-block', onclick: onDeleteAccount }, 'Borrar mi cuenta y mis datos'),
       );
 
+  // ---------- Cuenta de maestro (solo con cuenta) ----------
+  // Un código de maestro de un solo uso (lo genera quien administra la app) activa la cuenta para crear clases.
+  // Si no se puede saber (error de red o servidor sin la fase 11A), la tarjeta no sale.
+  let isTeacher = LOCAL_MODE ? null : await api.get('/groups/teacher').then((t) => t.is_teacher === true, () => null);
+  const teacherBox = h('section', { class: 'card stack' });
+
+  async function onBecomeTeacher() {
+    const done = await askTeacherCode({ onSubmit: (code) => api.post('/groups/teacher', { code }) });
+    if (!done) return;
+    isTeacher = true;
+    toast('Tu cuenta ya es de maestro', 'success');
+    renderTeacher();
+  }
+
+  function renderTeacher() {
+    teacherBox.replaceChildren(
+      isTeacher
+        ? h('div', { class: 'card-head' }, h('h2', {}, 'Cuenta de maestro'), h('span', { class: 'chip chip-accent' }, 'Maestro'))
+        : h('h2', {}, 'Soy maestro'),
+      isTeacher
+        ? h('p', { class: 'muted small' }, 'Crea tus clases en «Amigos», pestaña «Grupos». Cada clase tiene su código y su temario.')
+        : h('p', { class: 'muted small' }, 'Si te dieron un código de maestro, actívalo para crear clases con su temario.'),
+      !isTeacher && h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: onBecomeTeacher }, 'Activar código de maestro'),
+    );
+  }
+  if (isTeacher !== null) renderTeacher();
+
   // ---------- Armado de la pantalla ----------
   const nav = createNavMenu();
   const form = h(
@@ -183,6 +211,7 @@ export async function buildProfile() {
     h('header', { class: 'topbar' }, h('a', { class: 'back', href: '#/' }, '← Mis tareas'), nav.el),
     h('h1', {}, 'Tu perfil'),
     form,
+    isTeacher === null ? null : teacherBox,
     privacy,
   );
 

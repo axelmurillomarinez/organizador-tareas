@@ -72,7 +72,7 @@ for (const { name, args } of calls) {
 // ninguna función nueva se queda con los permisos de fábrica
 const defined = [...schema.matchAll(/create or replace function public\.([a-z_]+)\(([^)]*)\)/g)].map((m) => ({ name: m[1], sig: m[2].split(',').map((p) => p.trim().split(/\s+/)[1]).filter(Boolean).join(', ') }));
 const newFns = defined.filter((f) => !['handle_new_user', 'set_task_completed_at'].includes(f.name));
-ok(`las ${newFns.length} funciones nuevas tienen su REVOKE explícito`, newFns.length === 40 && newFns.every((f) => schema.includes(`revoke all on function public.${f.name}(${f.sig}) from public, anon, authenticated;`)), newFns.map((f) => f.name).join());
+ok(`las ${newFns.length} funciones nuevas tienen su REVOKE explícito`, newFns.length === 45 && newFns.every((f) => schema.includes(`revoke all on function public.${f.name}(${f.sig}) from public, anon, authenticated;`)), newFns.map((f) => f.name).join());
 ok('nunca se da EXECUTE a anon ni a public', !/grant execute on function[^;]*to[^;]*\b(anon|public)\b/i.test(schema));
 ok('las tablas nuevas no reciben GRANT', !/grant [a-z, ]+ on (table )?public\.(online_settings|friendships|user_blocks|friend_code_attempts)\b/i.test(schema));
 ok('el schema no usa claves secretas ni service_role', !/service_role|sb_secret/i.test(schema.slice(schema.indexOf('Amigos online'))));

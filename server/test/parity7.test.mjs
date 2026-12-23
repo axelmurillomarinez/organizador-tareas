@@ -102,7 +102,12 @@ ok('el aviso dice que quien reporta no recibe respuesta automática y quién lo 
 // la fase 9D cambia create_group (regla de caracteres): la migración 7 trae la versión de entonces
 const cgRe = /-- Crea un grupo\. Máximo 3 grupos creados[\s\S]*?\n\$\$;\n/;
 const oldCg = read('server/test/fixtures/schema-antes-9d-extractos.sql').match(cgRe)[0];
-const secOldCg = sec7.replace(cgRe, () => oldCg);
+// la fase 11A cambia pass_group_on, join_group y list_groups (clases): la migración 7 trae las versiones de entonces
+const before11a = read('server/test/fixtures/schema-antes-11a-extractos.sql');
+const fnBlock = (text, name) => text.match(new RegExp(`(?:^--[^\\n]*\\n)*create or replace function public\\.${name}\\([^)]*\\)[\\s\\S]*?\\n\\$\\$;\\n`, 'm'))[0];
+let sec7Old = sec7;
+for (const name of ['pass_group_on', 'join_group', 'list_groups']) sec7Old = sec7Old.replace(fnBlock(sec7Old, name), () => fnBlock(before11a, name));
+const secOldCg = sec7Old.replace(cgRe, () => oldCg);
 const secNoTrail = secOldCg.replace(/\s+$/, '');
 ok('la migración trae completo el bloque nuevo del schema (tablas, funciones y permisos)', migration.includes(secNoTrail.slice(secNoTrail.indexOf('create table if not exists public.study_groups'), secNoTrail.indexOf('create or replace function public.delete_my_account') > -1 ? undefined : undefined)) || migration.includes(secOldCg.slice(secOldCg.indexOf('-- ----- Invitaciones por enlace -----'))), 'diferencias');
 ok('la migración 7 trae delete_my_account tal como era en la fase 7 (la 9D lo cambia después)', migration.includes(oldDelFn));
