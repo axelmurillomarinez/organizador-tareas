@@ -1,11 +1,11 @@
 // Menú «Configuración» de la barra superior (botón con una lista desplegable): primero los ajustes, que son
-// acciones (amigos, reportar un error, accesibilidad), y debajo las pantallas de la app y «Salir».
+// acciones (amigos, reportar un error, apariencia, accesibilidad), y debajo las pantallas de la app y «Salir».
 import { h } from './ui.js';
 import { signOut } from './auth.js';
 import { LOCAL_MODE, leaveLocalMode } from './local/mode.js';
 import { reportFriend, blockFriend, openBlocked } from './friendTools.js';
 import { openErrorReport } from './errorReport.js';
-import { openAccessibility } from './accessibility.js';
+import { openAccessibility, openAppearance } from './accessibility.js';
 
 // Entradas del menú. Para agregar una pantalla nueva, suma una línea aquí: { label, href }.
 // «Salir» no está en la lista porque es una acción, no una pantalla: siempre va al final.
@@ -16,7 +16,7 @@ export const NAV_ITEMS = [
   ...(LOCAL_MODE ? [{ label: 'Datos del dispositivo', href: '#/device' }] : []),
 ];
 // Ajustes: acciones que salen arriba, { label, onclick }. Amigos y «Reportar un error» necesitan cuenta (sin ella
-// no hay servidor): sin cuenta solo queda Accesibilidad, que se guarda en el dispositivo.
+// no hay servidor): sin cuenta solo quedan Apariencia y Accesibilidad, que se guardan en el dispositivo.
 export const SETTINGS_ITEMS = [
   ...(LOCAL_MODE
     ? []
@@ -26,6 +26,7 @@ export const SETTINGS_ITEMS = [
         { label: 'Personas bloqueadas', onclick: openBlocked },
         { label: 'Reportar un error', onclick: openErrorReport },
       ]),
+  { label: 'Apariencia', onclick: openAppearance },
   { label: 'Accesibilidad', onclick: openAccessibility },
 ];
 const EXIT_LABEL = LOCAL_MODE ? 'Iniciar sesión o crear cuenta' : 'Salir';

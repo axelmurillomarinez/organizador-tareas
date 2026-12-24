@@ -53,8 +53,8 @@ ok('los dos mensajes nuevos están en español y el tope es 409 (un 429 se tradu
 // ---- menú Configuración
 ok('el botón del menú dice «Configuración» con ⚙ en todas las pantallas (ya no hay etiqueta ni icono por pantalla)', /'⚙'\),\s*'Configuración'/.test(nav) && !/label: buttonLabel|icon = /.test(nav) && !/'Menú'/.test(nav));
 ok('«Amigos» ya no está en las pantallas del menú; quedan Inicio, Perfil y (sin cuenta) Datos del dispositivo', !/label: 'Amigos'/.test(nav) && /label: 'Inicio'/.test(nav) && /label: 'Perfil'/.test(nav) && /label: 'Datos del dispositivo'/.test(nav));
-ok('con cuenta: Reportar a un amigo, Bloquear a un amigo, Personas bloqueadas, Reportar un error y Accesibilidad, en ese orden', /reportFriend[\s\S]*blockFriend[\s\S]*openBlocked[\s\S]*openErrorReport[\s\S]*openAccessibility/.test(nav.slice(nav.indexOf('SETTINGS_ITEMS'))));
-ok('sin cuenta solo queda Accesibilidad (amigos y reportar un error necesitan servidor)', /\.\.\.\(LOCAL_MODE\s*\? \[\]\s*: \[[\s\S]*?\]\),\s*\{ label: 'Accesibilidad'/.test(nav));
+ok('con cuenta: Reportar a un amigo, Bloquear a un amigo, Personas bloqueadas, Reportar un error, Apariencia y Accesibilidad, en ese orden', /reportFriend[\s\S]*blockFriend[\s\S]*openBlocked[\s\S]*openErrorReport[\s\S]*openAppearance[\s\S]*openAccessibility/.test(nav.slice(nav.indexOf('SETTINGS_ITEMS'))));
+ok('sin cuenta solo quedan Apariencia y Accesibilidad (amigos y reportar un error necesitan servidor)', /\.\.\.\(LOCAL_MODE\s*\? \[\]\s*: \[[\s\S]*?\]\),\s*\{ label: 'Apariencia', onclick: openAppearance \},\s*\{ label: 'Accesibilidad'/.test(nav));
 ok('los ajustes van arriba, una línea separadora y debajo las pantallas y «Salir»', /\.\.\.extras,\s*h\('hr', \{ class: 'nav-sep'/.test(nav) && /\.\.\.links,\s*exitButton/.test(nav));
 ok('la pantalla Amigos ya no tiene el menú «Configuración de amigos» ni las funciones movidas', !/Configuración de amigos|async function (reportFriend|blockFriend)|function openBlocked/.test(friends) && /import \{ blockText, FRIENDS_CHANGED \} from '\.\.\/friendTools\.js'/.test(friends));
 ok('los textos de bloquear mandan a «Configuración», «Personas bloqueadas»', /Configuración», «Personas bloqueadas»/.test(tools) && /Configuración», «Personas bloqueadas»/.test(groups) && !/Configuración de amigos/.test(tools + groups));
@@ -87,6 +87,43 @@ ok('alto contraste: los mismos colores en el tema oscuro automático y en el for
   const forced = css.match(/:root\[data-contrast='high'\]\[data-theme='dark'\] \{([^}]*)\}/)?.[1];
   return auto && forced && vars(auto) === vars(forced);
 })());
+
+// ---- Estilos (fase 4A: «Apariencia»)
+const STYLE_IDS = ['pop', 'neon', 'pastel'];
+const COLOR_VARS = ['accent', 'accent-strong', 'accent-soft', 'on-accent', 'bg', 'surface', 'text', 'muted', 'border', 'danger', 'on-danger'];
+const blockOf = (selector) => { const i = css.indexOf(`${selector} {`); return i < 0 ? null : css.slice(i + selector.length + 3, css.indexOf('}', i)); };
+const varsOf = (b) => Object.fromEntries([...(b ?? '').matchAll(/--([a-z-]+): ([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+const PAIRS = [['text', 'bg', 7], ['text', 'surface', 7], ['muted', 'bg', 4.5], ['muted', 'surface', 4.5], ['accent', 'bg', 4.5], ['accent', 'surface', 4.5], ['on-accent', 'accent', 4.5],
+  ['accent-strong', 'accent-soft', 4.5], ['accent', 'accent-soft', 4.5], ['text', 'accent-soft', 4.5], ['muted', 'accent-soft', 4.5], ['danger', 'bg', 4.5], ['danger', 'surface', 4.5], ['on-danger', 'danger', 4.5]];
+const styleBlocks = (id) => ({
+  claro: blockOf(`:root[data-style='${id}']`),
+  'oscuro (dispositivo)': blockOf(`:root:not([data-theme='light'])[data-style='${id}']`),
+  'oscuro (forzado)': blockOf(`:root[data-theme='dark'][data-style='${id}']`),
+});
+ok('hay 4 estilos (Clásico, Pop, Neón y Pastel), Clásico por defecto, y uno guardado inválido se ignora', /\['classic', 'Clásico'/.test(a11y) && /\['pop', 'Pop'/.test(a11y) && /\['neon', 'Neón'/.test(a11y) && /\['pastel', 'Pastel'/.test(a11y) && /STYLES\.some\(\(\[value\]\) => value === saved\.style\) \? saved\.style : 'classic'/.test(a11y));
+ok('el estilo se aplica con data-style en <html> y main.js lo aplica al arrancar (ya probado arriba)', /root\.dataset\.style = /.test(a11y));
+ok('«Apariencia» se guarda con lo demás en organizador:a11y (en el dispositivo), sin API ni base de datos', /group\('Estilo', 'look-style'/.test(a11y) && !/api\.(get|post|patch|put|delete)|fetch\(/.test(a11y));
+ok('Clásico no tiene bloque propio (es el :root de siempre) y la forma tiene valores por defecto en :root', !/data-style='classic'/.test(css) && /--border-w: 1px;/.test(css) && /--radius-btn: 10px;/.test(css) && /--press: 1px;/.test(css));
+for (const id of STYLE_IDS) {
+  const b = styleBlocks(id);
+  ok(`${id}: tiene su versión clara y sus dos oscuras (dispositivo y forzada)`, Object.values(b).every(Boolean), JSON.stringify(Object.keys(b).filter((k) => !b[k])));
+  const [auto, forced] = [varsOf(b['oscuro (dispositivo)']), varsOf(b['oscuro (forzado)'])];
+  ok(`${id}: las dos versiones oscuras tienen exactamente los mismos valores`, JSON.stringify(auto) === JSON.stringify(forced) && Object.keys(auto).length >= COLOR_VARS.length);
+  for (const [label, text] of Object.entries(b)) {
+    const v = varsOf(text);
+    ok(`${id} ${label}: define los 11 colores (si faltara uno, se colaría el del Clásico oscuro)`, COLOR_VARS.every((n) => /^#[0-9a-f]{6}$/i.test(v[n] ?? '')), COLOR_VARS.filter((n) => !/^#[0-9a-f]{6}$/i.test(v[n] ?? '')).join());
+    const bad = PAIRS.filter(([a, c, min]) => /^#[0-9a-f]{6}$/i.test(v[a] ?? '') && /^#[0-9a-f]{6}$/i.test(v[c] ?? '') && ratio(v[a], v[c]) < min).map(([a, c]) => `${a}/${c} ${ratio(v[a], v[c]).toFixed(2)}`);
+    ok(`${id} ${label}: contraste suficiente (texto 7:1, secundario y acentos 4.5:1)`, bad.length === 0, bad.join('; '));
+  }
+}
+ok('los bloques de estilo van ANTES que los de alto contraste (a igual especificidad gana el último: el alto contraste manda)', css.lastIndexOf("[data-style='pastel'] {") < css.indexOf(":root[data-contrast='high'] {"));
+ok('el alto contraste no toca la forma: no redefine bordes, esquinas ni sombras de los estilos', !/data-contrast='high'\][^{]*\{[^}]*--(border-w|radius|shadow|press)/.test(css));
+ok('no usa light-dark() ni tipografías de Google (la CSP solo deja font-src y style-src propios; light-dark falla en teléfonos viejos)', !/light-dark\(/.test(css) && !/fonts\.googleapis|@import url\(http/.test(css));
+ok('la muestra de color no usa estilos en línea (la CSP los bloquea): usa clases y variables CSS', !/setAttribute\('style'|cssText|(?<!dataset)\.style[.\s]*=|\bstyle: ['"`][^'"`]*:/.test(a11y) && /\.swatch-pop/.test(css) && /--s1/.test(css));
+ok('el inicio entra con «pop-in» solo en sus piezas directas (view-home > *), y «reducir movimiento» lo apaga', /class: 'view view-home'/.test(read('client/js/views/homeView.js')) && /\.view-home > \*/.test(css) && /@keyframes pop-in/.test(css) && /prefers-reduced-motion: reduce\) \{[\s\S]*?animation: none !important/.test(css));
+ok('botones y filas reaccionan al toque (:active) con transiciones cortas', /\.btn:active:not\(:disabled\)/.test(css) && /\.task:active/.test(css) && /\.check:active/.test(css));
 
 // ---- reglas de siempre
 ok('los módulos nuevos no usan innerHTML (el texto de otras personas va siempre por h())', !/innerHTML|insertAdjacentHTML/.test(tools + report + a11y + nav));
