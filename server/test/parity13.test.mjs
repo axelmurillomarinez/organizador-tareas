@@ -105,7 +105,7 @@ const styleBlocks = (id) => ({
 ok('hay 4 estilos (Clásico, Pop, Neón y Pastel), Clásico por defecto, y uno guardado inválido se ignora', /\['classic', 'Clásico'/.test(a11y) && /\['pop', 'Pop'/.test(a11y) && /\['neon', 'Neón'/.test(a11y) && /\['pastel', 'Pastel'/.test(a11y) && /STYLES\.some\(\(\[value\]\) => value === saved\.style\) \? saved\.style : 'classic'/.test(a11y));
 ok('el estilo se aplica con data-style en <html> y main.js lo aplica al arrancar (ya probado arriba)', /root\.dataset\.style = /.test(a11y));
 ok('«Apariencia» se guarda con lo demás en organizador:a11y (en el dispositivo), sin API ni base de datos', /group\('Estilo', 'look-style'/.test(a11y) && !/api\.(get|post|patch|put|delete)|fetch\(/.test(a11y));
-ok('Clásico no tiene bloque propio (es el :root de siempre) y la forma tiene valores por defecto en :root', !/data-style='classic'/.test(css) && /--border-w: 1px;/.test(css) && /--radius-btn: 10px;/.test(css) && /--press: 1px;/.test(css));
+ok('Clásico no tiene bloque propio (es el :root de siempre) y la forma tiene valores por defecto en :root', !/:root\[data-style='classic'\]/.test(css) && /--border-w: 1px;/.test(css) && /--radius-btn: 10px;/.test(css) && /--press: 1px;/.test(css));
 for (const id of STYLE_IDS) {
   const b = styleBlocks(id);
   ok(`${id}: tiene su versión clara y sus dos oscuras (dispositivo y forzada)`, Object.values(b).every(Boolean), JSON.stringify(Object.keys(b).filter((k) => !b[k])));
@@ -124,6 +124,25 @@ ok('no usa light-dark() ni tipografías de Google (la CSP solo deja font-src y s
 ok('la muestra de color no usa estilos en línea (la CSP los bloquea): usa clases y variables CSS', !/setAttribute\('style'|cssText|(?<!dataset)\.style[.\s]*=|\bstyle: ['"`][^'"`]*:/.test(a11y) && /\.swatch-pop/.test(css) && /--s1/.test(css));
 ok('el inicio entra con «pop-in» solo en sus piezas directas (view-home > *), y «reducir movimiento» lo apaga', /class: 'view view-home'/.test(read('client/js/views/homeView.js')) && /\.view-home > \*/.test(css) && /@keyframes pop-in/.test(css) && /prefers-reduced-motion: reduce\) \{[\s\S]*?animation: none !important/.test(css));
 ok('botones y filas reaccionan al toque (:active) con transiciones cortas', /\.btn:active:not\(:disabled\)/.test(css) && /\.task:active/.test(css) && /\.check:active/.test(css));
+
+// ---- Estilos, paso 2 (fase 4B): sombras, fundido, barra de experiencia, vibración, confeti y barra del navegador
+const uiJs = read('client/js/ui.js');
+const confetti = read('client/js/confetti.js');
+const homeJs = read('client/js/views/homeView.js');
+const indexHtml = read('client/index.html');
+ok('Clásico no lleva sombra en ventanas y avisos (--shadow-dialog: none en :root) y cada estilo usa su sombra flotante', /--shadow-dialog: none;/.test(css) && STYLE_IDS.every((id) => /--shadow-dialog: var\(--shadow-float\);/.test(blockOf(`:root[data-style='${id}']`) ?? '')));
+ok('las versiones oscuras no redefinen --shadow-dialog (siguen a --shadow-float, que sí cambia)', STYLE_IDS.every((id) => !/--shadow-dialog/.test(blockOf(`:root:not([data-theme='light'])[data-style='${id}']`) ?? '') && !/--shadow-dialog/.test(blockOf(`:root[data-theme='dark'][data-style='${id}']`) ?? '')));
+ok('la ventana y el aviso (toast) leen --shadow-dialog; la tarjeta de enfoque y el panel de guía leen --border-w', /\.ranks-dialog \{[^}]*box-shadow: var\(--shadow-dialog\)/.test(css) && /\.toast \{[^}]*box-shadow: var\(--shadow-dialog\)/.test(css) && /\.focus-card \{[^}]*border: var\(--border-w\) solid var\(--accent\)/.test(css) && /\.guide-panel \{[^}]*border-left: var\(--border-w\)/.test(css));
+ok('el fundido entre pantallas es solo de opacidad (sin transform, que descoloca lo fijo) y no toca el inicio', /@keyframes view-in \{\s*from \{\s*opacity: 0;\s*\}\s*\}/.test(css) && /\.view:not\(\.view-home\) \{\s*animation: view-in/.test(css));
+ok('la vibración es de 30 ms, va en celebrateCompletion (único lugar donde se completa) y no falla donde no existe', /globalThis\.navigator\?\.vibrate\?\.\(30\)/.test(uiJs) && (read('client/js/views/taskView.js').match(/vibrate/g) ?? []).length === 0 && (homeJs.match(/vibrate/g) ?? []).length === 0);
+ok('el confeti tiene 8 colores por cada estilo y Clásico conserva los suyos', STYLE_IDS.every((id) => new RegExp(`${id}: \\[(?:'#[0-9a-f]{6}',? ?){8}\\]`, 'i').test(confetti)) && /const COLORS = \['#7c3aed'/.test(confetti) && /STYLE_COLORS\[document\.documentElement\.dataset\.style\] \?\? COLORS/.test(confetti));
+ok('la barra del navegador de cada estilo es su acento claro (si cambias un acento, cambia BAR_COLORS) y la de index.html es la del Clásico', (() => {
+  const bar = a11y.match(/const BAR_COLORS = \{([^}]*)\}/)?.[1] ?? '';
+  const accent = { classic: varsOf(blockOf(':root'))['accent'], ...Object.fromEntries(STYLE_IDS.map((id) => [id, varsOf(blockOf(`:root[data-style='${id}']`))['accent']])) };
+  return Object.entries(accent).every(([id, c]) => new RegExp(`${id}: '${c}'`, 'i').test(bar)) && new RegExp(`name="theme-color" content="${accent.classic}"`, 'i').test(indexHtml) && /setAttribute\('content', BAR_COLORS\[settings\.style\]\)/.test(a11y);
+})());
+ok('la barra de experiencia arranca de lo ya mostrado (0 si subes de rango) y el número que sube respeta «reducir movimiento»', /fill\.style\.width = `\$\{progress\.progress_pct >= shownPct \? shownPct : 0\}%`/.test(homeJs) && /shownPct = progress\.progress_pct;/.test(homeJs) && /function countUp[\s\S]*?prefers-reduced-motion: reduce/.test(homeJs));
+ok('el estilo en línea de la barra se pone por CSSOM (fill.style.width), no con atributos ni innerHTML', !/innerHTML|setAttribute\('style'/.test(homeJs));
 
 // ---- reglas de siempre
 ok('los módulos nuevos no usan innerHTML (el texto de otras personas va siempre por h())', !/innerHTML|insertAdjacentHTML/.test(tools + report + a11y + nav));

@@ -61,6 +61,7 @@ export function celebrateCompletion(rankBefore, progress) {
     'success',
   );
   launchConfetti();
+  globalThis.navigator?.vibrate?.(30); // vibración corta (Android); donde no existe, no pasa nada
 }
 
 // ---------- Fechas y horas ----------

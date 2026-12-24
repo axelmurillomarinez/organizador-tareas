@@ -22,6 +22,21 @@ const DEFAULT_PREFERENCES = { task_view: 'list', difficulty_order: 'desc' };
 const EMPTY_MESSAGE = 'Aún no tienes tareas. Añade la primera arriba.';
 
 // Pantalla principal: rango y barra de experiencia, nueva tarea y lista de tareas.
+const completedText = (n) => `${n} ${n === 1 ? 'tarea completada' : 'tareas completadas'}`;
+
+// El número sube contando en lo que tarda la barra (0.6 s); con «reducir movimiento» salta directo.
+function countUp(el, from, to, text) {
+  if (from === to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return; // ya trae el número final
+  el.textContent = text(from);
+  const start = performance.now();
+  const tick = (now) => {
+    const t = Math.min((now - start) / 600, 1);
+    el.textContent = text(Math.round(from + (to - from) * t));
+    if (t < 1 && el.isConnected) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 export async function buildHome() {
   const [techniques, initialProgress, initialTasks, preferences, profile] = await Promise.all([
     getTechniques(),
@@ -36,6 +51,8 @@ export async function buildHome() {
 
   let progress = initialProgress;
   let tasks = initialTasks;
+  let shownPct = 0; // lo que la barra ya mostró: al completar una tarea avanza desde aquí
+  let shownCount = null; // tareas completadas ya mostradas; null = primera vez, sin contar
   let view = preferences.task_view; // 'list' | 'difficulty' | 'kanban' (se recuerda en la cuenta)
   let order = preferences.difficulty_order; // 'desc' (mayor a menor) | 'asc' (se recuerda en la cuenta)
 
@@ -68,6 +85,8 @@ export async function buildHome() {
   function renderProgress() {
     const remaining = progress.next_rank_id ? progress.next_rank_min_tasks - progress.completed_tasks : 0;
     const fill = h('div', { class: 'xp-fill' });
+    fill.style.width = `${progress.progress_pct >= shownPct ? shownPct : 0}%`; // si subiste de rango, la barra vuelve a 0 y sube
+    const countEl = h('p', { class: 'muted small' }, completedText(progress.completed_tasks));
 
     progressEl.replaceChildren(
       h(
@@ -95,11 +114,7 @@ export async function buildHome() {
             ),
           ),
         ),
-        h(
-          'p',
-          { class: 'muted small' },
-          `${progress.completed_tasks} ${progress.completed_tasks === 1 ? 'tarea completada' : 'tareas completadas'}`,
-        ),
+        countEl,
       ),
       h(
         'div',
@@ -122,8 +137,11 @@ export async function buildHome() {
       ),
     );
 
-    // Se anima de 0 al valor real
+    // Se anima desde lo que ya se veía (0 la primera vez) al valor real
     requestAnimationFrame(() => requestAnimationFrame(() => (fill.style.width = `${progress.progress_pct}%`)));
+    countUp(countEl, shownCount ?? progress.completed_tasks, progress.completed_tasks, completedText);
+    shownPct = progress.progress_pct;
+    shownCount = progress.completed_tasks;
   }
 
   async function loadTasks() {

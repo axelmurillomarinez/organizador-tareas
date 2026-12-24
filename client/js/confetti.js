@@ -6,6 +6,13 @@ const FADE_MS = 500; // el tramo final en que las piezas se desvanecen
 const GRAVITY = 0.35;
 const COLORS = ['#7c3aed', '#a78bfa', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#ef4444', '#facc15'];
 
+// Colores propios de cada estilo (data-style en <html>); Clásico usa los de arriba.
+const STYLE_COLORS = {
+  pop: ['#c4005a', '#ffd23f', '#111111', '#ff6fa8', '#00a6a6', '#ff7a00', '#7c3aed', '#ffeb99'],
+  neon: ['#2ee6ff', '#7a5cff', '#ff3df2', '#39ff88', '#ffe44d', '#3d4fd1', '#00b8d4', '#ff5c8a'],
+  pastel: ['#5fcfc0', '#f48fb1', '#ffb74d', '#9575cd', '#81c784', '#64b5f6', '#e57373', '#ffd54f'],
+};
+
 let stopCurrent = null; // termina el confeti que esté en curso
 
 export function launchConfetti() {
@@ -28,6 +35,7 @@ export function launchConfetti() {
   const ctx = canvas.getContext('2d');
   ctx.scale(dpr, dpr);
 
+  const colors = STYLE_COLORS[document.documentElement.dataset.style] ?? COLORS;
   const count = width < 600 ? 90 : 150;
   const particles = Array.from({ length: count }, () => {
     const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 0.9; // hacia arriba, en abanico
@@ -41,7 +49,7 @@ export function launchConfetti() {
       h: 4 + Math.random() * 4,
       rotation: Math.random() * Math.PI * 2,
       spin: (Math.random() - 0.5) * 0.3,
-      color: COLORS[Math.floor(Math.random() * COLORS.length)],
+      color: colors[Math.floor(Math.random() * colors.length)],
     };
   });
 

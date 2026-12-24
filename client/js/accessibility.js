@@ -24,6 +24,9 @@ const STYLES = [
   ['neon', 'Neón', 'Brillos de neón y mucho color.'],
   ['pastel', 'Pastel', 'Colores suaves y esquinas redondeadas.'],
 ];
+// Color de la barra del navegador en el celular (meta theme-color): el acento claro de cada estilo.
+// shortcut: no sigue al tema oscuro del dispositivo; si hace falta, leer --accent al cambiar de tema.
+const BAR_COLORS = { classic: '#7c3aed', pop: '#c4005a', neon: '#006f8f', pastel: '#0c726a' };
 
 export function loadAccessibility() {
   try {
@@ -45,6 +48,7 @@ export function applyAccessibility(settings = loadAccessibility()) {
   root.dataset.contrast = settings.contrast ? 'high' : 'normal';
   root.dataset.theme = settings.theme;
   root.dataset.style = settings.style;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', BAR_COLORS[settings.style]);
 }
 
 // shortcut: si el navegador no deja guardar (modo privado), el cambio vale solo hasta cerrar la pestaña
