@@ -9,7 +9,7 @@
 import { h } from './ui.js';
 
 export const MIN_AGE = 13;
-export const NOTICE_VERSION = 4;
+export const NOTICE_VERSION = 5;
 
 // Lo que hay que escribir para borrar la cuenta (igual que CONFIRM_WORD en online.service.js).
 export const CONFIRM_WORD = 'BORRAR';
@@ -35,7 +35,7 @@ export function noticeSections() {
         'Tu perfil: apodo y avatar.',
         `Si activas el modo online: tu código de amigo, tus amistades, solicitudes y personas bloqueadas, y que declaraste tener ${MIN_AGE} años o más. No guardamos tu edad real ni tu fecha de nacimiento.`,
         'Si usas grupos, invitaciones y reportes: los grupos en los que estás o que creaste, tus enlaces de invitación y los reportes que envías.',
-        'Si estás en una clase: la clase, las tareas que tu maestro publica (título, descripción y fecha) y cuáles agregaste a tus tareas.',
+        'Si estás en una clase: la clase, las tareas que tu maestro publica (título, descripción y fecha) y cuáles agregaste a tus tareas, con su estado.',
         'Si estás en el ranking mensual de amigos: si quieres aparecer o no. El número de tareas del mes no se guarda aparte: se calcula en el momento con tus tareas completadas.',
       ],
     },
@@ -74,7 +74,8 @@ export function noticeSections() {
       paragraphs: [
         'Una clase es un grupo que crea un maestro. El maestro ve a sus alumnos igual que el creador de un grupo (apodo, avatar y nombre de rango), puede expulsar a quien quiera, y escribe el temario y las tareas de la clase, que ven todos los alumnos.',
         'Una tarea de clase no se agrega sola: tú decides si la copias a tus tareas con «Agregar a mis tareas». La copia es tuya, la editas y la completas como cualquier otra, y cuenta para tu rango y tu ranking. Si el maestro borra la tarea de la clase, tu copia se queda.',
-        'El maestro solo ve cuántos alumnos agregaron cada tarea (un número, sin nombres). No ve quién fue, ni si la completaste, ni el resto de tus tareas, notas o tarjetas. Este número cuenta solo a quienes aceptaron esta versión del aviso; si sales de la clase, dejas de contar.',
+        'Del progreso en la clase, el maestro ve de cada alumno su apodo, su avatar y, solo de las tareas de clase que tú decides agregar a tus tareas, en qué estado están (pendiente, en progreso o completada), si las completaste a tiempo o tarde respecto de la fecha límite de la clase y si pasaron por el verificador. También ve cuántos alumnos agregaron y completaron cada tarea.',
+        'No ve el resto de tus tareas, notas ni tarjetas, ni tu correo. Esto se muestra solo si aceptaste esta versión del aviso: si no, el maestro te ve como «Sin datos». Si sales de la clase o apagas el modo online, dejas de aparecer.',
         'Si el maestro sale de la clase o borra su cuenta, la clase se borra para todos sus alumnos. Las tareas que ya copiaste se quedan.',
       ],
     },
@@ -103,6 +104,7 @@ export function noticeSections() {
         'Apaga el modo online: dejas de verte para tus amigos y ellos dejan de verte. No se borra nada.',
         'Cambia tu código de amigo, quita amigos o bloquea a quien no quieras.',
         'Sal del ranking mensual o vuelve a él cuando quieras, en «Amigos → Ranking».',
+        'Para que el maestro deje de ver una tarea de clase, borra tu copia de tus tareas o sal de la clase.',
         'Cancela tu enlace de invitación o sal de un grupo o una clase cuando quieras. Si eres el creador de un grupo y sales, el grupo pasa a la persona que lleva más tiempo en él, o se borra si no queda nadie. Si eres el maestro de una clase y sales, la clase se borra.',
         'En «Perfil → Privacidad y datos» puedes borrar tu cuenta y todos tus datos. No se puede deshacer.',
       ],

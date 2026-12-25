@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { userMessage } from '../errors.js';
-import { h, toast, formatDate } from '../ui.js';
+import { h, toast, formatDate, STATUS_LABELS } from '../ui.js';
 import { copyText } from '../invite.js';
 import { person, askReportReason, askCreateGroup, askSyllabus, askClassTask } from '../socialDialogs.js';
 
@@ -8,8 +8,9 @@ import { person, askReportReason, askCreateGroup, askSyllabus, askClassTask } fr
 // apodo, el avatar y el nombre de rango. El código solo lo ve el creador. Estar en un grupo no hace
 // amigos a sus miembros. Una CLASE (fase 11A) es un grupo de un maestro: su creador sale como «Maestro»,
 // lleva un temario que ven todos y, si el maestro sale, se borra para todos. Fase 11B: el maestro publica
-// tareas en su clase y cada alumno decide si las copia a sus tareas («Agregar a mis tareas»); el maestro solo
-// ve cuántos alumnos las agregaron, nunca quiénes.
+// tareas en su clase y cada alumno decide si las copia a sus tareas («Agregar a mis tareas»). Fase 11C: el maestro
+// ve cuántos la agregaron y la completaron y, en «Ver progreso», el estado de cada alumno en las tareas que ÉL agregó
+// (nunca el resto de su lista). Un alumno que no aceptó el aviso nuevo sale como «Sin datos».
 
 const formatCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
 const plural = (n) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
@@ -23,6 +24,8 @@ export async function buildGroupsPanel() {
   let members = [];
   let taskGroupId = null; // clase con las tareas desplegadas
   let classTasks = [];
+  let progressGroupId = null; // clase con el progreso desplegado (solo su maestro)
+  let progress = { class_tasks: [], students: [] };
   let busy = false;
   const el = h('div', { class: 'stack' });
 
@@ -49,6 +52,17 @@ export async function buildGroupsPanel() {
     } else {
       taskGroupId = null;
       classTasks = [];
+    }
+    if (progressGroupId && groups.some((g) => g.id === progressGroupId && g.is_class && g.is_creator)) {
+      try {
+        progress = await api.get(`/groups/${progressGroupId}/progress`);
+      } catch {
+        progressGroupId = null;
+        progress = { class_tasks: [], students: [] };
+      }
+    } else {
+      progressGroupId = null;
+      progress = { class_tasks: [], students: [] };
     }
   }
 
@@ -117,6 +131,25 @@ export async function buildGroupsPanel() {
     render();
   }
 
+  async function toggleProgress(group) {
+    if (busy) return;
+    if (progressGroupId === group.id) {
+      progressGroupId = null;
+      progress = { class_tasks: [], students: [] };
+      render();
+      return;
+    }
+    busy = true;
+    try {
+      progress = await api.get(`/groups/${group.id}/progress`);
+      progressGroupId = group.id;
+    } catch (error) {
+      toast(userMessage(error), 'error');
+    }
+    busy = false;
+    render();
+  }
+
   async function newClassTask(group) {
     if (busy) return;
     const created = await askClassTask({ name: group.name, onSave: (body) => api.post(`/groups/${group.id}/tasks`, body) });
@@ -137,6 +170,7 @@ export async function buildGroupsPanel() {
         t.due_date && h('span', { class: 'muted small' }, `Fecha límite: ${formatDate(t.due_date)}`),
         t.description && h('p', { class: 'syllabus', tabindex: '0', role: 'region', 'aria-label': `Descripción de ${t.title}` }, t.description),
         group.is_creator && h('span', { class: 'muted small' }, `${count} ${count === 1 ? 'alumno la agregó' : 'alumnos la agregaron'} a sus tareas`),
+        group.is_creator && h('span', { class: 'muted small' }, `${t.completed_count ?? 0} ${t.completed_count === 1 ? 'la completó' : 'la completaron'}`),
       ),
       h(
         'div',
@@ -166,10 +200,57 @@ export async function buildGroupsPanel() {
       'div',
       { class: 'stack' },
       h('h3', { class: 'card-sub' }, 'Tareas de la clase'),
+      !group.is_creator && h('p', { class: 'muted small' }, 'El maestro ve el estado de las tareas de clase que agregas a tus tareas (pendiente, en progreso o completada). No ve nada más de tu lista.'),
       group.is_creator && h('div', { class: 'row' }, button('Nueva tarea', { kind: 'btn-primary', onclick: () => newClassTask(group) })),
       classTasks.length === 0
         ? h('p', { class: 'muted' }, group.is_creator ? 'Aún no publicas tareas.' : 'El maestro aún no publica tareas.')
         : h('ul', { class: 'people' }, classTasks.map((t) => classTaskRow(group, t))),
+    );
+  }
+
+  // Estado de una tarea de clase para un alumno: «No la agregó» o el estado de su copia (con a tiempo/tarde y verificada si la completó)
+  function taskState(entry) {
+    if (!entry) return h('span', { class: 'muted small' }, 'No la agregó');
+    const extra = [];
+    if (entry.status === 'completed') {
+      if (entry.on_time === true) extra.push('a tiempo');
+      if (entry.on_time === false) extra.push('tarde');
+      if (entry.verified) extra.push('verificada');
+    }
+    return h('span', { class: `chip${entry.status === 'completed' ? ' chip-accent' : ''}` }, [STATUS_LABELS[entry.status], ...extra].join(' · '));
+  }
+
+  function studentProgressRow(s) {
+    const total = progress.class_tasks.length;
+    const byTask = new Map((s.tasks ?? []).map((t) => [t.id, t]));
+    const done = (s.tasks ?? []).filter((t) => t.status === 'completed').length;
+    const name = s.nickname ?? 'esta persona';
+    return h(
+      'li',
+      { class: 'person-item' },
+      person(s, h('span', { class: 'tags' }, h('span', { class: `chip${s.shared ? ' chip-accent' : ''}` }, s.shared ? `${done} de ${total} completadas` : 'Sin datos'))),
+      s.shared
+        ? h(
+            'details',
+            { class: 'progress-detail' },
+            h('summary', { 'aria-label': `Ver las tareas de ${name}` }, 'Ver tareas'),
+            h('ul', { class: 'progress-tasks' }, progress.class_tasks.map((ct) => h('li', {}, h('span', {}, ct.title), taskState(byTask.get(ct.id))))),
+          )
+        : h('p', { class: 'muted small' }, 'Aún no acepta el aviso de privacidad nuevo.'),
+    );
+  }
+
+  function progressBlock() {
+    return h(
+      'div',
+      { class: 'stack' },
+      h('h3', { class: 'card-sub' }, 'Progreso de los alumnos'),
+      h('p', { class: 'muted small' }, 'Ves solo las tareas de clase que cada alumno decidió agregar a sus tareas. Quien no ha aceptado el aviso de privacidad nuevo sale como «Sin datos».'),
+      progress.class_tasks.length === 0
+        ? h('p', { class: 'muted' }, 'Aún no publicas tareas de clase.')
+        : progress.students.length === 0
+          ? h('p', { class: 'muted' }, 'Aún no hay alumnos en la clase.')
+          : h('ul', { class: 'people' }, progress.students.map(studentProgressRow)),
     );
   }
 
@@ -262,6 +343,7 @@ export async function buildGroupsPanel() {
   function groupCard(group) {
     const open = openId === group.id;
     const tasksOpen = taskGroupId === group.id;
+    const progressOpen = progressGroupId === group.id;
     return h(
       'section',
       { class: 'card stack', 'aria-label': `${group.is_class ? 'Clase' : 'Grupo'} ${group.name}` },
@@ -284,9 +366,13 @@ export async function buildGroupsPanel() {
         ),
         group.is_class &&
           h('button', { type: 'button', class: 'btn btn-primary', 'aria-expanded': String(tasksOpen), onclick: () => toggleTasks(group) }, `${tasksOpen ? 'Ocultar' : 'Ver'} tareas`),
+        group.is_class &&
+          group.is_creator &&
+          h('button', { type: 'button', class: 'btn btn-primary', 'aria-expanded': String(progressOpen), onclick: () => toggleProgress(group) }, `${progressOpen ? 'Ocultar' : 'Ver'} progreso`),
         leaveButton(group),
       ),
       tasksOpen && classTasksBlock(group),
+      progressOpen && progressBlock(),
       open &&
         (members.length === 0
           ? h('p', { class: 'muted' }, 'No hay miembros que mostrar.')

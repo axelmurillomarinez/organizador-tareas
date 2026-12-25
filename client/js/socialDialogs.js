@@ -464,7 +464,7 @@ export function askClassTask({ name, onSave }) {
       return h(
         'form',
         { class: 'stack', novalidate: true, onsubmit: submit },
-        h('p', { class: 'muted small' }, 'La ven todos los alumnos de la clase y cada uno decide si la agrega a sus tareas. Tú solo ves cuántos la agregaron, no quiénes.'),
+        h('p', { class: 'muted small' }, 'La ven todos los alumnos de la clase y cada uno decide si la agrega a sus tareas. De quienes la agreguen a sus tareas verás su estado en «Ver progreso».'),
         h('div', { class: 'field' }, h('label', { for: 'ct-title' }, 'Título'), title),
         h('div', { class: 'field' }, h('label', { for: 'ct-description' }, 'Descripción (opcional)'), description, count),
         h('div', { class: 'field' }, h('label', { for: 'ct-due' }, 'Fecha límite (opcional)'), due, error),

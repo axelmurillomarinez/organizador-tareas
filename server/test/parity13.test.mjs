@@ -12,7 +12,8 @@ const noComments = (t) => t.replace(/--.*$/gm, '');
 const schema = read('db/schema.sql');
 const HEADER = '-- Reportar un error (fase 3 del rediseño)';
 const start = schema.lastIndexOf('-- ----', schema.indexOf(HEADER));
-const block = schema.slice(start).trimEnd() + '\n';
+const end = schema.lastIndexOf('-- ----', schema.indexOf('-- Progreso de la clase (fase 11C)')); // la 11C va después
+const block = schema.slice(start, end).trimEnd() + '\n';
 const code = noComments(block);
 const migration = read('server/test/fixtures/migracion-fase-3-reportar-error.sql');
 const migCode = noComments(migration);
@@ -150,8 +151,8 @@ ok('sw.js no cambió: no lista archivos, así que los módulos nuevos no necesit
 
 // ---- documentación
 ok('el README explica la migración, la ruta, el menú, el reporte y la accesibilidad', /migracion-fase-3-reportar-error\.sql/.test(readme) && /POST \/api\/error-reports/.test(readme) && /SETTINGS_ITEMS/.test(readme) && /Reportar un error \(fase 3\)/.test(readme) && /organizador:a11y/.test(readme) && /Table Editor → `error_reports`/.test(readme));
-ok('el README dice cuántas pruebas hay (29 archivos) y ya no habla del botón «Menú» ni de «Configuración de amigos» como algo vigente', /Corre las 29 pruebas de Node/.test(readme) && !/botón «Menú»/.test(readme) && !/«Configuración de amigos»\*\*/.test(readme));
-ok('hay 29 archivos de prueba en server/test', readdirSync(`${ROOT}/server/test`).filter((f) => f.endsWith('.test.mjs')).length === 29);
+ok('el README dice cuántas pruebas hay (30 archivos) y ya no habla del botón «Menú» ni de «Configuración de amigos» como algo vigente', /Corre las 30 pruebas de Node/.test(readme) && !/botón «Menú»/.test(readme) && !/«Configuración de amigos»\*\*/.test(readme));
+ok('hay 30 archivos de prueba en server/test', readdirSync(`${ROOT}/server/test`).filter((f) => f.endsWith('.test.mjs')).length === 30);
 
 console.log(`\n${pass} pruebas pasaron, ${fail} fallaron`);
 process.exit(fail ? 1 : 0);

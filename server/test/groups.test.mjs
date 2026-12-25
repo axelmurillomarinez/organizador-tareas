@@ -330,7 +330,7 @@ const TASK_ID = '9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
   const db = mockDb({ list_class_tasks: data({ ok: true, tasks: [row(), row({ id: 'x2', description: null, due_date: null, added_count: null, added: true, user_id: 'no debería salir' })] }) });
   const r = await groupsSvc.listClassTasks(db, GROUP);
   ok('tareas de clase: llama a list_class_tasks con el id de la clase', JSON.stringify(db.calls) === JSON.stringify([['list_class_tasks', { p_group_id: GROUP }]]), JSON.stringify(db.calls));
-  ok('tareas de clase: solo campos conocidos (nunca ids ni nombres de alumnos)', r.every((t) => JSON.stringify(Object.keys(t)) === '["id","title","description","due_date","created_at","added","added_count"]'), JSON.stringify(r));
+  ok('tareas de clase: solo campos conocidos (nunca ids ni nombres de alumnos)', r.every((t) => JSON.stringify(Object.keys(t)) === '["id","title","description","due_date","created_at","added","added_count","completed_count"]'), JSON.stringify(r));
   ok('tareas de clase: added_count es número para el maestro y null para un alumno; sin descripción ni fecha → null', r[0].added_count === 3 && r[1].added_count === null && r[1].description === null && r[1].due_date === null && r[1].added === true, JSON.stringify(r));
   ok('tareas de clase: sin tareas → lista vacía', (await groupsSvc.listClassTasks(mockDb({ list_class_tasks: data({ ok: true }) }), GROUP)).length === 0);
   ok('tareas de clase: id inválido → 400 sin llamar a la base', (await outcome(() => groupsSvc.listClassTasks(mockDb({}), 'no-es-uuid'))).status === 400);
@@ -407,13 +407,53 @@ const TASK_ID = '9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
   ok('POST /groups/tasks/:taskId/add responde el id de la tarea nueva', res.statusCode === 200 && res.body.task_id === GROUP);
 }
 
+// ---------------------------------------------------------------- progreso de la clase (fase 11C)
+{
+  const S = (o = {}) => ({ id: 'm-1', nickname: 'Carlos', avatar: 'gato', shared: true, tasks: [{ id: TASK_ID, status: 'completed', verified: true, on_time: true }], ...o });
+  const raw = {
+    ok: true,
+    class_tasks: [{ id: TASK_ID, title: 'Ejercicios 1 a 10', due_date: '2027-01-15', description: 'no debería salir' }, { id: 'ct-2', title: 'Repaso' }],
+    students: [
+      S({ id: 'm-3', nickname: 'Zoe', avatar: null, tasks: [{ id: TASK_ID, status: 'in_progress', verified: false, on_time: null }] }),
+      S({ id: 'm-2', nickname: 'Ana', shared: false, tasks: [{ id: TASK_ID, status: 'completed', verified: true, on_time: true }], user_id: 'no debería salir', email: 'a@b.c' }),
+      S({ id: 'm-4', nickname: null, tasks: [] }),
+      S(),
+    ],
+  };
+  const db = mockDb({ class_progress: data(raw) });
+  const r = await groupsSvc.getClassProgress(db, GROUP);
+  ok('progreso: llama a class_progress con el id de la clase', JSON.stringify(db.calls) === JSON.stringify([['class_progress', { p_group_id: GROUP }]]), JSON.stringify(db.calls));
+  ok('progreso: las tareas de clase traen solo id, título y fecha (sin descripción; sin fecha → null)', JSON.stringify(r.class_tasks) === JSON.stringify([{ id: TASK_ID, title: 'Ejercicios 1 a 10', due_date: '2027-01-15' }, { id: 'ct-2', title: 'Repaso', due_date: null }]), JSON.stringify(r.class_tasks));
+  ok('progreso: los alumnos salen en orden alfabético y quien no tiene apodo, al final', r.students.map((x) => x.id).join() === 'm-2,m-1,m-3,m-4', r.students.map((x) => x.id).join());
+  ok('progreso: cada alumno trae solo id, apodo, avatar, shared y tasks (nunca user_id ni correo)', r.students.every((x) => JSON.stringify(Object.keys(x)) === '["id","nickname","avatar","shared","tasks"]') && !/no deber|a@b\.c/.test(JSON.stringify(r)), JSON.stringify(r));
+  ok('progreso: un alumno sin aviso nuevo sale con shared false y tasks null, aunque la base mande tareas', r.students[0].shared === false && r.students[0].tasks === null, JSON.stringify(r.students[0]));
+  ok('progreso: cada tarea trae solo id, status, verified y on_time', r.students.filter((x) => x.tasks).flatMap((x) => x.tasks).every((t) => JSON.stringify(Object.keys(t)) === '["id","status","verified","on_time"]'));
+  ok('progreso: sin avatar sale el de por omisión', r.students.find((x) => x.id === 'm-3').avatar === DEFAULT_AVATAR, JSON.stringify(r.students.find((x) => x.id === 'm-3')));
+  const t3 = r.students.find((x) => x.id === 'm-3').tasks[0];
+  ok('progreso: en progreso, sin verificar, a tiempo desconocido → null', t3.status === 'in_progress' && t3.verified === false && t3.on_time === null, JSON.stringify(t3));
+  const odd = await groupsSvc.getClassProgress(mockDb({ class_progress: data({ ok: true, class_tasks: [], students: [S({ tasks: [{ id: 'a', status: 'raro', verified: 'sí', on_time: 'sí' }, { id: 'b', status: 'completed', verified: 'sí', on_time: 'sí' }] })] }) }), GROUP);
+  ok('progreso: un estado desconocido se descarta y verified/on_time que no son booleanos se vuelven false/null', odd.students[0].tasks.length === 1 && odd.students[0].tasks[0].verified === false && odd.students[0].tasks[0].on_time === null, JSON.stringify(odd));
+  const empty = await groupsSvc.getClassProgress(mockDb({ class_progress: data({ ok: true }) }), GROUP);
+  ok('progreso: sin datos → listas vacías', JSON.stringify(empty) === '{"class_tasks":[],"students":[]}', JSON.stringify(empty));
+  ok('progreso: id inválido → 400 sin llamar a la base', (await outcome(() => groupsSvc.getClassProgress(mockDb({}), 'no-es-uuid'))).status === 400);
+  for (const [reason, status] of Object.entries({ not_teacher: 403, not_found: 404, online_off: 409 })) {
+    const o = await outcome(() => groupsSvc.getClassProgress(mockDb({ class_progress: data({ ok: false, reason }) }), GROUP));
+    ok(`progreso: ${reason} → ${status}`, o.status === status, JSON.stringify(o));
+  }
+  const list = await groupsSvc.listClassTasks(mockDb({ list_class_tasks: data({ ok: true, tasks: [{ id: TASK_ID, title: 'x', added: true, added_count: 4, completed_count: 2 }, { id: 'x2', title: 'y', completed_count: 'dos' }] }) }), GROUP);
+  ok('tareas de clase: completed_count es número para el maestro y null si no es un número entero', list[0].completed_count === 2 && list[1].completed_count === null, JSON.stringify(list));
+  const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+  await groupsRouter.routes.find((x) => x.method === 'GET' && x.path === '/:id/progress').handlers.at(-1)({ db: mockDb({ class_progress: data(raw) }), params: { id: GROUP } }, res);
+  ok('GET /groups/:id/progress responde el progreso', res.statusCode === 200 && Array.isArray(res.body.students) && res.body.students.length === 4 && Array.isArray(res.body.class_tasks), JSON.stringify(res));
+}
+
 // ---------------------------------------------------------------- rutas
 {
   const find = (router, method, path) => router.routes.find((r) => r.method === method && r.path === path);
   const need = [['POST', '/invite'], ['DELETE', '/invite'], ['POST', '/invite/preview'], ['POST', '/invite/accept'], ['POST', '/friendships/:id/report']];
   for (const [m, p] of need) ok(`ruta online ${m} ${p}`, Boolean(find(onlineRouter, m, p)));
   ok('ninguna ruta de invitación lleva el token en la URL', !onlineRouter.routes.some((r) => /token/i.test(r.path ?? '')));
-  const gneed = [['GET', '/'], ['POST', '/'], ['GET', '/teacher'], ['POST', '/teacher'], ['POST', '/classes'], ['PUT', '/:id/syllabus'], ['GET', '/:id/tasks'], ['POST', '/:id/tasks'], ['DELETE', '/tasks/:taskId'], ['POST', '/tasks/:taskId/add'], ['POST', '/join'], ['GET', '/:id/members'], ['POST', '/:id/leave'], ['POST', '/:id/code'], ['POST', '/members/:memberId/expel'], ['POST', '/members/:memberId/block'], ['POST', '/members/:memberId/report']];
+  const gneed = [['GET', '/'], ['POST', '/'], ['GET', '/teacher'], ['POST', '/teacher'], ['POST', '/classes'], ['PUT', '/:id/syllabus'], ['GET', '/:id/tasks'], ['POST', '/:id/tasks'], ['GET', '/:id/progress'], ['DELETE', '/tasks/:taskId'], ['POST', '/tasks/:taskId/add'], ['POST', '/join'], ['GET', '/:id/members'], ['POST', '/:id/leave'], ['POST', '/:id/code'], ['POST', '/members/:memberId/expel'], ['POST', '/members/:memberId/block'], ['POST', '/members/:memberId/report']];
   for (const [m, p] of gneed) ok(`ruta grupos ${m} ${p}`, Boolean(find(groupsRouter, m, p)));
   ok('grupos: no hay rutas PATCH, el único PUT es el temario y el único DELETE es el de una tarea de clase (solo las acordadas)', groupsRouter.routes.length === gneed.length && !groupsRouter.routes.some((r) => r.method === 'PATCH') && groupsRouter.routes.filter((r) => r.method === 'PUT').length === 1 && groupsRouter.routes.filter((r) => r.method === 'DELETE').length === 1, String(groupsRouter.routes.length));
   ok('ninguna ruta de grupos lleva el código en la URL', !groupsRouter.routes.some((r) => /code$/.test(r.path) && r.method === 'GET'));

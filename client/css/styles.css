@@ -1509,6 +1509,29 @@ body.has-focus-card {
 .person-item > .stack > * + * {
   margin-top: 6px;
 }
+/* Progreso de la clase (fase 11C): el detalle de cada alumno se despliega; el título es un área de toque cómoda */
+.progress-detail summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.progress-tasks {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0 0 4px;
+  list-style: none;
+}
+.progress-tasks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
 /* Ranking mensual de amigos: puesto, persona y número de tareas */
 .ranking-item {
   grid-template-columns: 1.5rem minmax(0, 1fr) auto;

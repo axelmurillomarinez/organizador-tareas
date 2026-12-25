@@ -83,7 +83,8 @@ export async function setSyllabus(db, groupId, body = {}) {
 
 // ---------- Tareas de clase (fase 11B) ----------
 // El maestro las publica; cada alumno las copia a sus tareas con «Agregar a mis tareas» (add_class_task).
-// El maestro solo ve CUÁNTOS alumnos la agregaron (added_count; para un alumno es null), nunca quiénes.
+// El maestro ve CUÁNTOS alumnos la agregaron y cuántos la completaron (added_count y completed_count; para un
+// alumno son null). Quiénes y en qué estado: solo en getClassProgress (fase 11C, más abajo).
 
 const MAX_TITLE_INPUT = 400; // la base de datos acepta hasta 200; más de esto ni se envía
 const MAX_DESCRIPTION_INPUT = 4000; // la base de datos acepta hasta 2000
@@ -99,7 +100,34 @@ export async function listClassTasks(db, groupId) {
     created_at: t.created_at,
     added: t.added === true,
     added_count: Number.isInteger(t.added_count) ? t.added_count : null,
+    completed_count: Number.isInteger(t.completed_count) ? t.completed_count : null,
   }));
+}
+
+const TASK_STATUSES = new Set(['pending', 'in_progress', 'completed']);
+
+// Progreso de los alumnos de una clase (fase 11C). Solo el maestro de esa clase. Cada alumno trae su apodo,
+// su avatar y el estado de las tareas de clase que ÉL agregó (nunca el resto de sus tareas). Un alumno que no
+// aceptó el aviso de privacidad versión 5 trae shared = false y tasks = null («sin datos»). El id de cada alumno
+// es el de su fila de miembro (el mismo de «Ver alumnos»), nunca el de su cuenta.
+export async function getClassProgress(db, groupId) {
+  const result = await rpcAction(db, 'class_progress', { p_group_id: assertId(groupId) });
+  const students = (result.students ?? []).map((s) => ({
+    id: s.id,
+    nickname: s.nickname ?? null,
+    avatar: s.avatar ?? DEFAULT_AVATAR,
+    shared: s.shared === true,
+    tasks:
+      s.shared === true && Array.isArray(s.tasks)
+        ? s.tasks
+            .filter((t) => TASK_STATUSES.has(t.status))
+            .map((t) => ({ id: t.id, status: t.status, verified: t.verified === true, on_time: typeof t.on_time === 'boolean' ? t.on_time : null }))
+        : null,
+  }));
+  return {
+    class_tasks: (result.class_tasks ?? []).map((t) => ({ id: t.id, title: t.title, due_date: t.due_date ?? null })),
+    students: sortByNickname(students),
+  };
 }
 
 // body: { title, description?, due_date? }. Solo el maestro de esa clase.

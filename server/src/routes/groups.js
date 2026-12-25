@@ -7,6 +7,7 @@ import {
   becomeTeacher,
   setSyllabus,
   listClassTasks,
+  getClassProgress,
   createClassTask,
   deleteClassTask,
   addClassTask,
@@ -50,6 +51,11 @@ router.put('/:id/syllabus', async (req, res) => {
 // Tareas de clase (fase 11B). Los ids son el de la clase o el de la tarea de clase.
 router.get('/:id/tasks', async (req, res) => {
   res.json(await listClassTasks(req.db, req.params.id));
+});
+
+// Progreso de los alumnos (fase 11C): solo el maestro de la clase.
+router.get('/:id/progress', async (req, res) => {
+  res.json(await getClassProgress(req.db, req.params.id));
 });
 
 router.post('/:id/tasks', async (req, res) => {

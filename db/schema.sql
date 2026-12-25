@@ -2537,10 +2537,10 @@ grant execute on function public.set_class_syllabus(uuid, text) to authenticated
 -- (o la clase), las copias se quedan con class_task_id en null. El maestro NO escribe nunca en las
 -- tareas de un alumno.
 --
--- Lo único nuevo que ve el maestro de un alumno es CUÁNTOS alumnos agregaron cada tarea (un número, sin
--- nombres; no ve si la completaron ni nada de su lista). Solo cuentan los alumnos activos de esa clase
--- con el modo online encendido que aceptaron el aviso de privacidad versión 4 (v_min_notice): el
--- aviso v4 es el primero que habla de este conteo.
+-- En la fase 11B lo único que ve el maestro de un alumno es CUÁNTOS alumnos agregaron cada tarea (un
+-- número, sin nombres; no ve si la completaron ni nada de su lista). La fase 11C, más abajo, amplía eso.
+-- El conteo de agregadas cuenta solo a los alumnos activos de esa clase con el modo online encendido que
+-- aceptaron el aviso de privacidad versión 4 (v_min_notice): el aviso v4 es el primero que habla de él.
 --
 -- Es seguro correrlo en una base que ya tiene usuarios: solo crea una tabla y funciones nuevas y agrega
 -- una columna opcional a tasks (las tareas que ya existen quedan con class_task_id en null).
@@ -2636,6 +2636,8 @@ $$;
 -- Las tareas de una clase, la más nueva primero, para cualquier miembro activo (maestro o alumno).
 --   added       = si yo ya la agregué a mis tareas
 --   added_count = cuántos alumnos la agregaron; SOLO para el maestro (para un alumno es null)
+--   completed_count = cuántos de esos la completaron (fase 11C; solo cuenta alumnos con el aviso v5); igual,
+--                     solo para el maestro
 create or replace function public.list_class_tasks(p_group_id uuid)
 returns jsonb
 language plpgsql
@@ -2644,7 +2646,8 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_min_notice constant integer := 4;  -- primera versión del aviso que habla de este conteo
+  v_min_notice constant integer := 4;  -- primera versión del aviso que habla de added_count
+  v_min_progress constant integer := 5;  -- primera versión del aviso que habla del progreso (completed_count)
   v_uid uuid := auth.uid();
   v_creator uuid;
 begin
@@ -2678,6 +2681,15 @@ begin
                join public.online_settings os
                  on os.user_id = t.user_id and os.online_enabled and coalesce(os.notice_version, 0) >= v_min_notice
                where t.class_task_id = ct.id
+             ) end,
+             'completed_count', case when v_uid = v_creator then (
+               select count(*)::integer
+               from public.tasks t
+               join public.group_members m
+                 on m.group_id = ct.group_id and m.user_id = t.user_id and m.status = 'active' and m.user_id <> v_creator
+               join public.online_settings os
+                 on os.user_id = t.user_id and os.online_enabled and coalesce(os.notice_version, 0) >= v_min_progress
+               where t.class_task_id = ct.id and t.status = 'completed'
              ) end
            ) order by ct.created_at desc, ct.id), '[]'::jsonb)
     from public.class_tasks ct
@@ -2792,3 +2804,86 @@ $$;
 
 revoke all on function public.submit_error_report(text, text) from public, anon, authenticated;
 grant execute on function public.submit_error_report(text, text) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Progreso de la clase (fase 11C)
+-- ---------------------------------------------------------------------
+-- El maestro ve, de cada alumno de su clase, el apodo, el avatar y el estado de las tareas de clase que
+-- ESE ALUMNO AGREGÓ a sus tareas: pendiente, en progreso o completada; si una completada fue a tiempo
+-- o tarde (contra la fecha límite de la tarea de la CLASE, no la de la copia, que el alumno puede
+-- editar) y si pasó por el verificador. Nada más: ni el resto de sus tareas, notas o tarjetas, ni su
+-- correo, ni su id de usuario. Es solo lectura.
+--
+-- Quién cuenta: alumnos activos de esa clase con el modo online encendido. Si su aviso de privacidad es
+-- anterior a la versión 5 (la primera que habla de esto), salen con shared = false y sin tareas: el
+-- maestro ve «sin datos», nunca «no la agregó». Una tarea que el alumno borró de sus tareas aparece
+-- como no agregada; si sale de la clase o es expulsado deja de salir.
+--
+-- Cada alumno se identifica con group_members.id (el mismo id que ya ve el maestro en la lista de
+-- alumnos). Fechas: «a tiempo» usa la hora de Ciudad de México, como el ranking.
+--
+-- Es seguro correrlo en una base que ya tiene usuarios: solo crea una función nueva (y list_class_tasks
+-- se redefine con una llave más, completed_count).
+
+create or replace function public.class_progress(p_group_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_min_progress constant integer := 5;  -- primera versión del aviso que habla del progreso
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'not_authenticated' using errcode = '28000';
+  end if;
+  if not exists (select 1 from public.teachers where user_id = v_uid) then
+    return jsonb_build_object('ok', false, 'reason', 'not_teacher');
+  end if;
+  if not exists (select 1 from public.online_settings where user_id = v_uid and online_enabled) then
+    return jsonb_build_object('ok', false, 'reason', 'online_off');
+  end if;
+  if not exists (select 1 from public.study_groups where id = p_group_id and creator_id = v_uid and is_class) then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'class_tasks', (
+      select coalesce(jsonb_agg(jsonb_build_object('id', ct.id, 'title', ct.title, 'due_date', ct.due_date)
+                                order by ct.created_at desc, ct.id), '[]'::jsonb)
+      from public.class_tasks ct
+      where ct.group_id = p_group_id
+    ),
+    'students', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'id', m.id,
+               'nickname', case when public.nickname_is_clean(pp.nickname) then pp.nickname end,
+               'avatar', pp.avatar,
+               'shared', coalesce(os.notice_version, 0) >= v_min_progress,
+               'tasks', case when coalesce(os.notice_version, 0) >= v_min_progress then (
+                 select coalesce(jsonb_agg(jsonb_build_object(
+                          'id', ct.id,
+                          'status', t.status,
+                          'verified', t.verified_at is not null,
+                          'on_time', case when t.status = 'completed' and ct.due_date is not null
+                                          then (t.completed_at at time zone 'America/Mexico_City')::date <= ct.due_date end
+                        ) order by ct.created_at desc, ct.id), '[]'::jsonb)
+                 from public.tasks t
+                 join public.class_tasks ct on ct.id = t.class_task_id and ct.group_id = p_group_id
+                 where t.user_id = m.user_id
+               ) end
+             ) order by m.joined_at, m.id), '[]'::jsonb)
+      from public.group_members m
+      join public.online_settings os on os.user_id = m.user_id and os.online_enabled
+      left join public.public_profiles pp on pp.user_id = m.user_id
+      where m.group_id = p_group_id and m.status = 'active' and m.user_id <> v_uid
+    )
+  );
+end;
+$$;
+
+revoke all on function public.class_progress(uuid) from public, anon, authenticated;
+grant execute on function public.class_progress(uuid) to authenticated;

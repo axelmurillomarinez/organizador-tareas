@@ -18,6 +18,15 @@ const end = schema.lastIndexOf('-- ----', schema.indexOf('-- Reportar un error (
 const block = schema.slice(start, end).trimEnd() + '\n';
 const code = noComments(block);
 const migration = read('server/test/fixtures/migracion-fase-11b-tareas-clase.sql');
+// La fase 11C amplió list_class_tasks (completed_count) y cambió un comentario. La migración 11B es la que se entregó entonces:
+// se compara con el bloque del schema SIN esos cambios de la 11C (cada uno debe estar, o el schema y esta prueba se salieron de sintonía).
+const REVERT_11C = [
+  ["  v_min_notice constant integer := 4;  -- primera versión del aviso que habla de added_count\n  v_min_progress constant integer := 5;  -- primera versión del aviso que habla del progreso (completed_count)\n", "  v_min_notice constant integer := 4;  -- primera versión del aviso que habla de este conteo\n"],
+  ["--   added_count = cuántos alumnos la agregaron; SOLO para el maestro (para un alumno es null)\n--   completed_count = cuántos de esos la completaron (fase 11C; solo cuenta alumnos con el aviso v5); igual,\n--                     solo para el maestro\n", "--   added_count = cuántos alumnos la agregaron; SOLO para el maestro (para un alumno es null)\n"],
+  ["-- En la fase 11B lo único que ve el maestro de un alumno es CUÁNTOS alumnos agregaron cada tarea (un\n-- número, sin nombres; no ve si la completaron ni nada de su lista). La fase 11C, más abajo, amplía eso.\n-- El conteo de agregadas cuenta solo a los alumnos activos de esa clase con el modo online encendido que\n-- aceptaron el aviso de privacidad versión 4 (v_min_notice): el aviso v4 es el primero que habla de él.\n", "-- Lo único nuevo que ve el maestro de un alumno es CUÁNTOS alumnos agregaron cada tarea (un número, sin\n-- nombres; no ve si la completaron ni nada de su lista). Solo cuentan los alumnos activos de esa clase\n-- con el modo online encendido que aceptaron el aviso de privacidad versión 4 (v_min_notice): el\n-- aviso v4 es el primero que habla de este conteo.\n"],
+  ["             ) end,\n             'completed_count', case when v_uid = v_creator then (\n               select count(*)::integer\n               from public.tasks t\n               join public.group_members m\n                 on m.group_id = ct.group_id and m.user_id = t.user_id and m.status = 'active' and m.user_id <> v_creator\n               join public.online_settings os\n                 on os.user_id = t.user_id and os.online_enabled and coalesce(os.notice_version, 0) >= v_min_progress\n               where t.class_task_id = ct.id and t.status = 'completed'\n             ) end\n", "             ) end\n"],
+];
+let block11b = null; // se arma más abajo, cuando ya existe «block»
 const migCode = noComments(migration);
 const groupsSvc = read('server/src/services/groups.service.js');
 const onlineSvc = read('server/src/services/online.service.js');
@@ -31,8 +40,10 @@ const FNS = ['create_class_task', 'delete_class_task', 'list_class_tasks', 'add_
 
 // ---- el bloque del schema y la migración
 ok('el bloque de la fase 11B está después del de la 11A en el schema', start > schema.indexOf('-- Clases y maestros (fase 11A)') && block.includes('create or replace function public.add_class_task'));
-ok('la migración trae el bloque entero, tal cual (comentarios incluidos)', migration.includes(block), 'diferencias');
-ok('la migración trae las 4 funciones idénticas al schema', FNS.every((f) => migration.includes(fnBlock(block, f))));
+block11b = REVERT_11C.reduce((t, [from, to]) => (t === null || !t.includes(from) ? null : t.replace(from, to)), block);
+ok('lo que la fase 11C cambió en el bloque 11B está donde esta prueba espera (para poder deshacerlo)', block11b !== null);
+ok('la migración trae el bloque entero, tal cual (comentarios incluidos), salvo lo que la 11C amplió', block11b !== null && migration.includes(block11b), 'diferencias');
+ok('la migración trae las 4 funciones idénticas al schema (list_class_tasks, salvo la ampliación de la 11C)', block11b !== null && FNS.every((f) => migration.includes(fnBlock(block11b, f))));
 ok('la migración dice que se corre ANTES de publicar, que se puede repetir, que pide la 11A y que no modifica ni borra filas', /ANTES de publicar/.test(migration) && /más de una vez/.test(migration) && /fase 11A/.test(migration) && /NO modifica ni borra ninguna fila/.test(migration));
 ok('la migración dice que no redefine ninguna función que ya existía, y es verdad', /no redefine ninguna función/.test(migration) && [...migCode.matchAll(/create or replace function public\.(\w+)/g)].map((m) => m[1]).sort().join() === [...FNS].sort().join());
 ok('la migración termina con una verificación de 6 filas', (migration.match(/\n\s*union all\s*\n/g) ?? []).length === 5 && /select [\s\S]*;\s*$/.test(migration));
@@ -58,8 +69,8 @@ const list = fnBlock(block, 'list_class_tasks');
 const minNotice = num(/v_min_notice constant integer := (\d+)/, list);
 ok('el conteo (added_count) solo se calcula para el maestro de la clase (v_uid = v_creator); para un alumno es null', /'added_count', case when v_uid = v_creator then \(/.test(list) && /\) end\s*\) order by/.test(list));
 ok('el conteo solo cuenta alumnos activos, no al maestro, con el modo online encendido y el aviso de privacidad que habla de él', /m\.status = 'active' and m\.user_id <> v_creator/.test(list) && /os\.online_enabled and coalesce\(os\.notice_version, 0\) >= v_min_notice/.test(list));
-ok(`el aviso mínimo del conteo (${minNotice}) es la versión actual del aviso en servidor y cliente`, minNotice === num(/export const NOTICE_VERSION = (\d+)/, onlineSvc) && minNotice === num(/export const NOTICE_VERSION = (\d+)/, notice) && minNotice === 4);
-ok('la lista solo trae id, título, descripción, fecha, creación, added y added_count: ningún id ni nombre de persona', /jsonb_build_object\(\s*'id', ct\.id,\s*'title', ct\.title,\s*'description', ct\.description,\s*'due_date', ct\.due_date,\s*'created_at', ct\.created_at,\s*'added', exists \([^)]*\),\s*'added_count',/.test(list) && !/'user_id'|'nickname'|'avatar'|'email'/.test(list));
+ok(`el aviso mínimo del conteo agregado (${minNotice}) es la versión 4, la primera que lo explica, y no es mayor que la vigente`, minNotice === 4 && minNotice <= num(/export const NOTICE_VERSION = (\d+)/, onlineSvc) && minNotice <= num(/export const NOTICE_VERSION = (\d+)/, notice));
+ok('la lista solo trae id, título, descripción, fecha, creación, added, added_count y completed_count: ningún id ni nombre de persona', /jsonb_build_object\(\s*'id', ct\.id,\s*'title', ct\.title,\s*'description', ct\.description,\s*'due_date', ct\.due_date,\s*'created_at', ct\.created_at,\s*'added', exists \([^)]*\),\s*'added_count',/.test(list) && !/'user_id'|'nickname'|'avatar'|'email'/.test(list));
 ok('el maestro nunca escribe en las tareas de un alumno: el único INSERT en tasks es add_class_task y usa el id de quien llama', [...code.matchAll(/insert into public\.tasks/g)].length === 1 && /insert into public\.tasks \(user_id, title, description, due_date, class_task_id\)\s+values \(v_uid, v_ct\.title, v_ct\.description, v_ct\.due_date, v_ct\.id\)/.test(fnBlock(block, 'add_class_task')) && !/update public\.tasks|delete from public\.tasks/.test(code));
 ok('agregar dos veces devuelve already_added (unique_violation) y los topes de tareas por cuenta se aplican como siempre (el INSERT pasa por el disparador)', /exception when unique_violation then\s+return jsonb_build_object\('ok', false, 'reason', 'already_added'\)/.test(fnBlock(block, 'add_class_task')) && !/disable trigger|session_replication_role/i.test(code));
 
@@ -82,12 +93,11 @@ const taskUi = groupsView.slice(groupsView.indexOf('async function toggleTasks')
 ok('el cliente pinta todo con h() (nunca innerHTML) y usa la API de grupos', !/innerHTML|insertAdjacentHTML|outerHTML/.test(taskUi) && !/innerHTML/.test(dialogs.slice(dialogs.indexOf('askClassTask'))) && /api\.get\(`\/groups\/\$\{group\.id\}\/tasks`\)/.test(taskUi) && /api\.delete\(`\/groups\/tasks\/\$\{t\.id\}`\)/.test(taskUi) && /api\.post\(`\/groups\/tasks\/\$\{t\.id\}\/add`\)/.test(taskUi) && /api\.post\(`\/groups\/\$\{group\.id\}\/tasks`, body\)/.test(taskUi));
 ok('el maestro ve «Nueva tarea», «Borrar» y el conteo; el alumno ve «Agregar a mis tareas» y no ve el conteo', /group\.is_creator && h\('div', \{ class: 'row' \}, button\('Nueva tarea'/.test(taskUi) && /group\.is_creator\s+\? button\('Borrar'/.test(taskUi) && /'Agregar a mis tareas'/.test(taskUi) && /group\.is_creator && h\('span', \{ class: 'muted small' \}, `\$\{count\}/.test(taskUi));
 ok('borrar una tarea de clase avisa que las copias de los alumnos se quedan', /confirm\(`¿Borrar «\$\{t\.title\}» de la clase\? Las copias que ya agregaron los alumnos se quedan\.`\)/.test(taskUi));
-ok('la ventana de nueva tarea avisa que el maestro solo ve cuántos la agregaron, no quiénes', /Tú solo ves cuántos la agregaron, no quiénes/.test(dialogs));
+ok('la ventana de nueva tarea avisa que cada alumno decide si la agrega y que el maestro ve el estado solo de quienes la agreguen (fase 11C)', /cada uno decide si la agrega a sus tareas\. De quienes la agreguen a sus tareas verás su estado en «Ver progreso»/.test(dialogs));
 ok('el cliente no guarda tareas de clase en el navegador (ni localStorage ni sessionStorage)', !/localStorage|sessionStorage/.test(taskUi) && !/localStorage|sessionStorage/.test(dialogs.slice(dialogs.indexOf('askClassTask'))));
 
-// ---- aviso de privacidad v4
-ok('el aviso v4 tiene su sección «Clases y maestros» y dice que el maestro solo ve cuántos alumnos agregaron cada tarea, sin nombres', /title: 'Clases y maestros'/.test(notice) && /solo ve cuántos alumnos agregaron cada tarea \(un número, sin nombres\)/.test(notice) && /No ve quién fue, ni si la completaste/.test(notice));
-ok('el aviso dice que solo cuentan quienes aceptaron esta versión, que la copia es del alumno y que si el maestro se va la clase se borra', /cuenta solo a quienes aceptaron esta versión del aviso/.test(notice) && /La copia es tuya/.test(notice) && /la clase se borra para todos sus alumnos/.test(notice));
+// ---- aviso de privacidad (la sección «Clases y maestros» nació en la v4; la 11C la reescribió en la v5, ver parity11c)
+ok('el aviso tiene su sección «Clases y maestros», dice que la copia es del alumno y que si el maestro se va la clase se borra', /title: 'Clases y maestros'/.test(notice) && /Una tarea de clase no se agrega sola/.test(notice) && /La copia es tuya/.test(notice) && /la clase se borra para todos sus alumnos/.test(notice));
 ok('el aviso lista qué datos se guardan de una clase', /Si estás en una clase: la clase, las tareas que tu maestro publica/.test(notice));
 
 // ---- README
