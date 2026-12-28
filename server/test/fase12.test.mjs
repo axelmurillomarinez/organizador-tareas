@@ -381,6 +381,9 @@ function makeJpeg({ exif = true, withEoi = true, withFrame = true } = {}) {
   ok('materias: 40 caracteres y 20 por cuenta igual en cliente y base de datos', n(/export const SUBJECT_MAX = (\d+)/, subjectsUi) === 40 && n(/const MAX_SUBJECTS = (\d+)/, subjectsUi) === 20 && /char_length\(name\) between 1 and 40/.test(schema) && /subjects where user_id = new\.user_id\) >= 20/.test(schema));
   ok('Leitner: los días de cada caja son los mismos en cliente, modo sin cuenta y base de datos', /BOX_DAYS = \[1, 2, 4, 8, 16\]/.test(review) && /array\[1, 2, 4, 8, 16\]/.test(schema));
   ok('Mini-bloques: 10 minutos de enfoque y 3 de descanso, como dice su descripción', /mini_blocks: \{ focus: 10, short: 3, long: 10 \}/.test(pomodoro) && /10 minutos/.test(seed) && /3 minutos/.test(seed));
+  // El servidor lee estas dos tablas directo (db.from): sin GRANT la API responde 403 aunque haya políticas.
+  const grants = (sql) => ['subjects', 'task_steps'].every((t) => new RegExp(`grant select, insert, update, delete on table [^;]*public\\.${t}\\b[^;]* to authenticated;`).test(sql));
+  ok('materias y pasos: schema.sql y la migración dan permiso a authenticated (si no, 403 en «Mis tareas»)', grants(schema) && grants(read('server/test/fixtures/migracion-fase-12-gran-actualizacion.sql')));
   const sw = read('client/sw.js');
   ok('el service worker no lleva lista de archivos (los archivos nuevos se cargan solos)', !/\.js'/.test(sw.replace(/\/\/.*$/gm, '')) || /network|red/i.test(sw));
 }

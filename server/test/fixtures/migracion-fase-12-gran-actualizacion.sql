@@ -124,6 +124,10 @@ revoke all on function public.enforce_subject_limits() from public, anon, authen
 alter table public.subjects   enable row level security;
 alter table public.task_steps enable row level security;
 
+-- Supabase ya no da permisos a las tablas nuevas por omisión: sin esto la API responde 403 («Acción no permitida»)
+-- aunque existan las políticas. Las demás tablas nuevas (fotos y cuestionarios) solo se usan con funciones.
+grant select, insert, update, delete on table public.subjects, public.task_steps to authenticated;
+
 drop policy if exists "subjects_select_own" on public.subjects;
 create policy "subjects_select_own" on public.subjects
   for select to authenticated using (user_id = (select auth.uid()));
