@@ -12,6 +12,7 @@ import { openAccessibility, openAppearance } from './accessibility.js';
 // Sin cuenta hay una entrada más (copias de seguridad) y la última acción lleva a iniciar sesión.
 export const NAV_ITEMS = [
   { label: 'Inicio', href: '#/' },
+  ...(LOCAL_MODE ? [] : [{ label: 'Mis materias', href: '#/subjects' }]),
   { label: 'Perfil', href: '#/profile' },
   ...(LOCAL_MODE ? [{ label: 'Datos del dispositivo', href: '#/device' }] : []),
 ];

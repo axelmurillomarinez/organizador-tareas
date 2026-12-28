@@ -1,5 +1,5 @@
 import { HttpError, unwrap } from '../utils/errors.js';
-import { getOnlineState } from './online.service.js';
+import { getOnlineState, rpc } from './online.service.js';
 import { getPreferences } from './preferences.service.js';
 import { getProfile } from './profile.service.js';
 import { listTechniques } from './techniques.service.js';
@@ -15,9 +15,11 @@ export const PAGE_SIZE = 1000;
 const MAX_PAGES = 100; // freno por si el servidor ignorara el rango y nunca devolviera una página corta
 
 const TASK_FIELDS =
-  'id, title, description, due_date, start_at, end_at, status, technique_id, difficulty, completed_at, verified_at, created_at';
+  'id, title, description, due_date, start_at, end_at, status, technique_id, difficulty, completed_at, verified_at, created_at, subject_id';
 const NOTE_FIELDS = 'id, task_id, technique_id, content, updated_at';
-const CARD_FIELDS = 'id, task_id, question, answer, created_at';
+const CARD_FIELDS = 'id, task_id, question, answer, created_at, box, next_review, last_reviewed_at';
+const SUBJECT_FIELDS = 'id, name, created_at';
+const STEP_FIELDS = 'id, task_id, position, text, done, created_at';
 const SESSION_FIELDS = 'id, task_id, kind, duration_min, started_at, finished_at';
 
 // Lee todas las filas de la persona en una tabla. Orden fijo (fecha e id) para que entre páginas
@@ -41,8 +43,28 @@ async function readAll(db, table, fields, userId, orderBy) {
   throw new HttpError(500, 'No se pudieron reunir tus datos porque son demasiados');
 }
 
+// Tus cuestionarios personales con sus preguntas y respuestas correctas (los lee la base de datos con tu sesión: son
+// pocos, máximo 30, así que se piden uno por uno) y tu mejor y última calificación de cada uno.
+async function exportQuizzes(db) {
+  const list = await rpc(db, 'list_quizzes', { p_group_id: null, p_subject_id: null });
+  const rows = [];
+  for (const q of list?.quizzes ?? []) {
+    const full = await rpc(db, 'get_quiz', { p_id: q.id });
+    rows.push({
+      id: q.id,
+      title: q.title,
+      subject_id: q.subject_id ?? null,
+      attempts: q.attempts,
+      best_pct: q.best_pct ?? null,
+      last_pct: q.last_pct ?? null,
+      questions: (full?.questions ?? []).map(({ kind, prompt, options, answer }) => ({ kind, prompt, options: options ?? null, answer })),
+    });
+  }
+  return rows;
+}
+
 export async function exportMyData(db, user) {
-  const [profile, preferences, online, techniques, tasks, notes, cards, sessions] = await Promise.all([
+  const [profile, preferences, online, techniques, tasks, notes, cards, sessions, subjects, steps, quizzes] = await Promise.all([
     getProfile(db, user.id),
     getPreferences(db, user.id),
     getOnlineState(db),
@@ -51,6 +73,9 @@ export async function exportMyData(db, user) {
     readAll(db, 'study_notes', NOTE_FIELDS, user.id, 'updated_at'),
     readAll(db, 'recall_cards', CARD_FIELDS, user.id, 'created_at'),
     readAll(db, 'pomodoro_sessions', SESSION_FIELDS, user.id, 'started_at'),
+    readAll(db, 'subjects', SUBJECT_FIELDS, user.id, 'created_at'),
+    readAll(db, 'task_steps', STEP_FIELDS, user.id, 'created_at'),
+    exportQuizzes(db),
   ]);
   // Se muestra el código de la técnica (pomodoro, cornell…) y no el número interno
   const code = new Map(techniques.map((t) => [t.id, t.code]));
@@ -73,7 +98,10 @@ export async function exportMyData(db, user) {
     study_notes: notes.map(withTechnique),
     recall_cards: cards,
     pomodoro_sessions: sessions,
+    subjects,
+    task_steps: steps,
+    quizzes,
     not_included:
-      'Amigos, solicitudes, grupos, bloqueos, invitaciones y reportes: son datos de otras personas y no se incluyen.',
+      'Amigos, solicitudes, grupos, bloqueos, invitaciones y reportes: son datos de otras personas y no se incluyen. Tampoco van las fotos que subiste (apuntes, temarios y perfil) ni los cuestionarios que contestaste de una clase.',
   };
 }

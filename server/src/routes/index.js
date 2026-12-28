@@ -13,6 +13,9 @@ import onlineRouter from './online.js';
 import groupsRouter from './groups.js';
 import accountRouter from './account.js';
 import errorReportsRouter from './errorReports.js';
+import subjectsRouter from './subjects.js';
+import photosRouter from './photos.js';
+import quizzesRouter from './quizzes.js';
 
 const router = Router();
 
@@ -41,5 +44,8 @@ router.use('/online', onlineRouter);
 router.use('/groups', groupsRouter);
 router.use('/account', accountRouter);
 router.use('/error-reports', errorReportsRouter);
+router.use('/subjects', subjectsRouter);
+router.use('/photos', photosRouter);
+router.use('/quizzes', quizzesRouter);
 
 export default router;

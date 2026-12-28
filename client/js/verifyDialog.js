@@ -11,7 +11,14 @@ const HINTS = {
   cornell: 'Las notas cuentan cuando las guardas con «Guardar notas».',
   feynman: 'Las notas cuentan cuando las guardas con «Guardar notas».',
   active_recall: 'Crea las tarjetas en la herramienta de la tarea.',
+  leitner: 'Crea tarjetas y repásalas con «Repasar tarjetas»: cada repaso se guarda al contestar «La sabía» o «No la sabía».',
+  sq3r: 'Escribe cada uno de los 5 pasos y toca «Guardar notas».',
+  mind_map: 'Escribe el tema central y varias ideas (una por renglón) y toca «Guardar notas».',
+  blurting: 'Escribe lo que recuerdas, compara con tus apuntes, anota lo que te faltó y toca «Guardar notas».',
+  mini_blocks: 'Un mini-bloque cuenta cuando el temporizador de enfoque termina y se guarda.',
 };
+
+const STEPS_HINT = 'Los pasos pequeños se marcan en «Para concentrarme mejor», dentro de la tarea.';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -80,6 +87,7 @@ function runDialog({ verification, techniqueName, cards, canOpen }) {
         ),
         h('ul', { class: 'verify-checks' }, ...items),
         HINTS[verification.technique] && h('p', { class: 'muted small' }, HINTS[verification.technique]),
+        verification.checks.some((check) => check.key === 'steps') && h('p', { class: 'muted small' }, STEPS_HINT),
         button(canOpen ? 'Abrir la tarea' : 'Volver a la tarea', 'btn-primary', () =>
           end({ action: canOpen ? 'open' : 'cancel' }),
         ),

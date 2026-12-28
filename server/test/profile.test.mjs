@@ -66,7 +66,7 @@ const U = 'user-1';
   ok('GET con fila vacía: valores por defecto', r3.nickname === null && r3.avatar === DEFAULT_AVATAR);
   const db = mockDb();
   await getProfile(db, U);
-  ok('GET lee solo nickname y avatar de public_profiles del usuario', JSON.stringify(db.calls) === JSON.stringify([['from', 'public_profiles'], ['select', 'nickname, avatar'], ['eq', 'user_id', U]]), JSON.stringify(db.calls));
+  ok('GET lee solo nickname, avatar y photo_id de public_profiles del usuario', JSON.stringify(db.calls) === JSON.stringify([['from', 'public_profiles'], ['select', 'nickname, avatar, photo_id'], ['eq', 'user_id', U]]), JSON.stringify(db.calls));
   const e = await status(() => getProfile(mockDb({ selectError: { code: '42501', message: 'x' } }), U));
   ok('GET con error de permisos → 403', e.status === 403, JSON.stringify(e));
   const e2 = await status(() => getProfile(mockDb({ selectError: { code: 'XX000', message: 'boom' } }), U));

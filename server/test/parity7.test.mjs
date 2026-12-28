@@ -24,7 +24,8 @@ const mainSrc = read('client/js/main.js');
 const num = (re, src) => Number(src.match(re)?.[1]);
 
 // ---- motivos de un reporte: SQL, servidor y cliente
-const sqlReasons = [...sec7.match(/reason in \(([^)]*)\)/)[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+// El motivo vigente es el de la última restricción (la fase 12 la amplía con inappropriate_photo)
+const sqlReasons = [...[...schema.matchAll(/reason in \(([^)]*)\)/g)].at(-1)[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
 const serverReasons = [...onlineSrc.match(/export const REPORT_REASONS = \[([^\]]*)\]/)[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
 const clientReasons = [...social.match(/export const REPORT_REASONS = \[([\s\S]*?)\n\];/)[1].matchAll(/\['([a-z_]+)', '/g)].map((m) => m[1]);
 ok(`motivos de reporte: mismos ${sqlReasons.length} en SQL y servidor`, JSON.stringify(sqlReasons) === JSON.stringify(serverReasons), `${sqlReasons} vs ${serverReasons}`);

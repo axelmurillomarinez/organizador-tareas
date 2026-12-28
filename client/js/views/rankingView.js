@@ -54,7 +54,7 @@ export async function buildRankingPanel({ onState } = {}) {
       'li',
       { class: `person-item ranking-item${entry.is_me ? ' person-me' : ''}` },
       h('span', { class: 'rank-pos', 'aria-label': `Puesto ${entry.position}` }, String(entry.position)),
-      person({ nickname: name, avatar: entry.avatar }, h('span', { class: 'chip chip-accent' }, entry.rank_name ?? 'Sin rango')),
+      person({ nickname: name, avatar: entry.avatar, photo: entry.photo }, h('span', { class: 'chip chip-accent' }, entry.rank_name ?? 'Sin rango')),
       h('span', { class: 'rank-count', 'aria-label': tasksText(entry.tasks) }, h('strong', {}, String(entry.tasks)), h('span', { class: 'muted small' }, entry.tasks === 1 ? 'tarea' : 'tareas')),
     );
   }

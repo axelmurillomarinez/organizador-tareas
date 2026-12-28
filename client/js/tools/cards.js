@@ -1,8 +1,12 @@
 import { api } from '../api.js';
 import { h, toast } from '../ui.js';
+import { BOX_DAYS } from '../reviewDialog.js';
 
 // Tarjetas de Active Recall: lees la pregunta, intentas recordar y luego revisas la respuesta.
-export function cardsTool(root, task) {
+// Con la técnica Leitner (technique.code) cada tarjeta muestra su caja y cuándo toca repasarla.
+// onChange (opcional): se llama después de agregar o eliminar una tarjeta (Leitner refresca «Hoy te toca repasar»)
+export function cardsTool(root, task, technique, onChange) {
+  const leitner = technique?.code === 'leitner';
   let cards = [];
 
   const listEl = h('ul', { class: 'cards' });
@@ -14,6 +18,9 @@ export function cardsTool(root, task) {
         : cards.map(cardItem)),
     );
   }
+
+  const boxText = (card) =>
+    `Caja ${card.box} de ${BOX_DAYS.length} · ${card.next_review ? `toca el ${card.next_review.split('-').reverse().join('/')}` : 'sin repasar todavía'}`;
 
   function cardItem(card) {
     const answer = h('p', { class: 'recall-a', hidden: true }, card.answer);
@@ -40,6 +47,7 @@ export function cardsTool(root, task) {
             await api.delete(`/cards/${card.id}`);
             cards = cards.filter((c) => c.id !== card.id);
             drawList();
+            onChange?.();
           } catch (error) {
             toast(error.message, 'error');
           }
@@ -51,6 +59,7 @@ export function cardsTool(root, task) {
     return h(
       'li',
       { class: 'recall' },
+      leitner && h('p', { class: 'muted small' }, boxText(card)),
       h('p', { class: 'recall-q' }, card.question),
       answer,
       h('div', { class: 'row' }, reveal, remove),
@@ -83,6 +92,7 @@ export function cardsTool(root, task) {
       });
       cards.push(card);
       drawList();
+      onChange?.();
       event.target.reset();
       question.focus();
     } catch (error) {

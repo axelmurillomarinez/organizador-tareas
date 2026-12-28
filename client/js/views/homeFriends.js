@@ -41,7 +41,7 @@ export function buildFriendsCard({ getMine, onState }) {
     return h(
       'li',
       { class: 'person-item person-me' },
-      person({ nickname: mine.nickname ?? 'Tú', avatar: mine.avatar }, chip(mine.rank_name)),
+      person({ nickname: mine.nickname ?? 'Tú', avatar: mine.avatar, photo: mine.photo }, chip(mine.rank_name)),
     );
   }
 

@@ -25,7 +25,7 @@ export function Router() {
   return router;
 }
 export default function express() {}
-express.json = () => () => {}; express.static = () => () => {};
+express.raw = () => () => {}; express.json = () => () => {}; express.static = () => () => {};
 `);
 writeFileSync(`${TMP}/node_modules/dotenv/config.js`, '');
 writeFileSync(`${TMP}/node_modules/cors/index.js`, 'export default () => () => {};');

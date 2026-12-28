@@ -1739,3 +1739,108 @@ a.segment {
   margin: 0;
   border: 0;
 }
+
+/* ---------- Fase 12: fotos, cuestionarios, pasos pequeños y «solo esto» ---------- */
+/* Foto dentro de un avatar redondo */
+.avatar-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+.avatar {
+  overflow: hidden;
+}
+
+/* Galería de fotos de apuntes y temarios */
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+.photo-thumb {
+  padding: 0;
+  overflow: hidden;
+  background: var(--accent-soft);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-sm);
+  aspect-ratio: 1;
+  cursor: pointer;
+}
+.photo-thumb-img,
+.photo-full,
+.photo-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-full {
+  height: auto;
+  max-height: 70dvh;
+  object-fit: contain;
+}
+.photo-dialog,
+.quiz-dialog {
+  width: min(560px, calc(100% - 32px));
+}
+
+/* Cuestionarios */
+.quiz-list {
+  padding-left: 0;
+  list-style: none;
+}
+.quiz-question {
+  padding: 12px;
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.quiz-question.ok {
+  border-color: var(--accent);
+}
+.quiz-question.missing {
+  border-color: var(--danger);
+}
+.quiz-score {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.quiz-edit .row,
+.quiz-option-row {
+  align-items: center;
+}
+.quiz-option-row input[type='text'] {
+  flex: 1;
+  min-width: 0;
+}
+.quiz-option-row input[type='radio'] {
+  flex: none;
+  width: 22px;
+  min-height: 22px;
+  height: 22px;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+/* Para concentrarme mejor */
+.focus-aids-head {
+  align-items: center;
+  justify-content: space-between;
+}
+.focus-aids-head h2 {
+  margin: 0;
+}
+.step-list {
+  padding-left: 0;
+  list-style: none;
+}
+.step-done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+/* Modo «solo esto»: se ocultan los datos de la tarea y queda la herramienta */
+.solo-mode .task-form {
+  display: none;
+}

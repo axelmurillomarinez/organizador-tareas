@@ -54,9 +54,9 @@ const srvProfile = await import(url(`${S}/services/profile.service.js`));
   ok('seed.sql: se leyeron 4 rangos', ranks.length === 4, JSON.stringify(ranks));
   ok('catálogo de rangos = seed.sql', same(ranks, catalog.RANKS));
   const techSection = seed.slice(seed.indexOf('insert into public.study_techniques'));
-  const techs = [...techSection.matchAll(/\(\s*(\d+),\s*'([a-z_]+)',\s*'([^']+)',\s*'((?:[^']|'')+)'\s*\)/g)]
+  const techs = [...techSection.matchAll(/\(\s*(\d+),\s*'([a-z0-9_]+)',\s*'([^']+)',\s*'((?:[^']|'')+)'\s*\)/g)]
     .map((m) => ({ id: +m[1], code: m[2], name: m[3], description: m[4].replace(/''/g, "'") }));
-  ok('seed.sql: se leyeron 4 técnicas', techs.length === 4, JSON.stringify(techs));
+  ok('seed.sql: se leyeron 9 técnicas', techs.length === 9, JSON.stringify(techs));
   ok('catálogo de técnicas = seed.sql', same(techs, catalog.TECHNIQUES));
   ok('rangos ordenados por min_tasks', catalog.RANKS.every((r, i, a) => i === 0 || a[i - 1].min_tasks < r.min_tasks));
 }
@@ -72,8 +72,9 @@ const POOLS = {
   start_at: [null, '2026-12-01T08:00:00-06:00', '2026-12-01T08:00:00Z', '2026-12-01T08:00', '2026-02-31T08:00:00Z', 'x', '2026-12-01T08:00:00.123456Z', '2026-12-01 08:00:00Z', 5, '2026-12-01T25:00:00Z'],
   end_at: [null, '2026-12-01T09:00:00-06:00', '2026-12-01T07:00:00Z', '2026-12-01T14:00:00Z', '2026-12-01T08:00:00Z', 'x', '2026-12-02T08:00:00+01:00'],
   status: ['pending', 'in_progress', 'completed', 'done', null, 1],
-  technique_id: [null, 1, 2, 3, 4, 99, 1.5, '1', true],
+  technique_id: [null, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 99, 1.5, '1', true],
   difficulty: [null, 1, 3, 5, 0, 6, 2.5, '3', -1],
+  subject_id: [null, '0b9a6a9c-6b5e-4a3c-9a8e-1d2f3a4b5c6d', 'no-es-uuid', 5, '', {}],
 };
 const VALID = {
   title: ['Tarea', '  x  ', 'a'.repeat(200), ' ' + 'b'.repeat(198) + ' '],
@@ -82,8 +83,9 @@ const VALID = {
   start_at: [null, '2026-12-01T08:00:00-06:00', '2026-12-01T08:00:00Z', '2026-12-01T08:00:00.123456Z'],
   end_at: [null, '2026-12-01T09:00:00-06:00', '2026-12-01T14:00:00Z', '2026-12-02T08:00:00+01:00', '2026-12-01T07:00:00Z'],
   status: ['pending', 'in_progress', 'completed'],
-  technique_id: [null, 1, 2, 3, 4, 99],
+  technique_id: [null, 1, 2, 3, 4, 5, 6, 7, 8, 9, 99],
   difficulty: [null, 1, 3, 5],
+  subject_id: [null, '0b9a6a9c-6b5e-4a3c-9a8e-1d2f3a4b5c6d'],
 };
 // Mezcla al azar valores buenos y malos: sin los buenos, casi todo sería error y no se probarían los aciertos
 function randomBody(mostlyValid = false) {
@@ -238,7 +240,7 @@ const err = async (m, p, b) => { const e = await fail_(m, p, b); return e ? { st
 
   const t = await call('POST', '/tasks', { title: '  Estudiar  ', technique_id: 1 });
   ok('crear: campos y valores por defecto', t.title === 'Estudiar' && t.status === 'pending' && t.completed_at === null && t.description === null && t.due_date === null && t.start_at === null && t.end_at === null && t.difficulty === null && t.technique_id === 1 && rules.isUuid(t.id) && !Number.isNaN(Date.parse(t.created_at)));
-  ok('crear: exactamente los campos del servidor', same(Object.keys(t).sort(), ['completed_at', 'created_at', 'description', 'difficulty', 'due_date', 'end_at', 'id', 'start_at', 'status', 'technique_id', 'title', 'verified_at']));
+  ok('crear: exactamente los campos del servidor', same(Object.keys(t).sort(), ['completed_at', 'created_at', 'description', 'difficulty', 'due_date', 'end_at', 'id', 'start_at', 'status', 'subject_id', 'technique_id', 'title', 'verified_at']));
   ok('progreso: los 5 campos del servidor', same(Object.keys(p0).sort(), ['completed_tasks', 'next_rank_id', 'next_rank_min_tasks', 'next_rank_name', 'progress_pct', 'rank_id', 'rank_min_tasks', 'rank_name', 'user_id']));
 
   // completed_at
@@ -301,7 +303,7 @@ const err = async (m, p, b) => { const e = await fail_(m, p, b); return e ? { st
   ok('pomodoro: started_at por defecto es ahora', Math.abs(Date.parse(s3.started_at) - Date.now()) < 5000);
   const card1 = await call('POST', `/tasks/${b.id}/cards`, { question: '  ¿Uno?  ', answer: 'Sí' });
   const card2 = await call('POST', `/tasks/${b.id}/cards`, { question: '¿Dos?', answer: 'No' });
-  ok('tarjetas: campos y recorte de espacios', card1.question === '¿Uno?' && same(Object.keys(card1).sort(), ['answer', 'created_at', 'id', 'question', 'task_id']));
+  ok('tarjetas: campos y recorte de espacios', card1.question === '¿Uno?' && same(Object.keys(card1).sort(), ['answer', 'box', 'created_at', 'id', 'last_reviewed_at', 'next_review', 'question', 'task_id']));
   ok('tarjetas: la más antigua primero', same((await call('GET', `/tasks/${b.id}/cards`)).map((x) => x.id), [card1.id, card2.id]));
   await call('DELETE', `/cards/${card1.id}`);
   ok('tarjeta eliminada', same((await call('GET', `/tasks/${b.id}/cards`)).map((x) => x.id), [card2.id]));

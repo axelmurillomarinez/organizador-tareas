@@ -3,17 +3,17 @@
 import { h, toast } from './ui.js';
 import { api } from './api.js';
 import { userMessage } from './errors.js';
-import { avatarEmoji } from './avatars.js';
+import { avatarNode } from './photos.js';
 import { qrSvg } from './qr.js';
 import { inviteUrl, copyText } from './invite.js';
 import { openDialog } from './onlineDialogs.js';
 
 // Fila con el avatar y el apodo de una persona; extra va debajo del apodo (por ejemplo, su rango).
-export function person({ nickname, avatar }, extra) {
+export function person({ nickname, avatar, photo }, extra) {
   return h(
     'div',
     { class: 'person' },
-    h('span', { class: 'avatar', 'aria-hidden': 'true' }, avatarEmoji(avatar)),
+    avatarNode({ avatar, photo }),
     h(
       'div',
       { class: 'person-info' },
@@ -29,6 +29,7 @@ export const REPORT_REASONS = [
   ['harassment', 'Acoso o insultos'],
   ['spam', 'Spam o publicidad'],
   ['impersonation', 'Se hace pasar por otra persona'],
+  ['inappropriate_photo', 'Foto inapropiada'],
   ['other', 'Otro motivo'],
 ];
 
@@ -228,22 +229,25 @@ export function askReportReason({ nickname }) {
 // ---------- Crear un grupo (o una clase, si es maestro) ----------
 // onCreate(nombre) debe crear el grupo y devolver su resultado, o lanzar un error con mensaje (se
 // muestra aquí y la ventana sigue abierta para corregir). Devuelve ese resultado, o undefined si cancela.
-export function askCreateGroup({ onCreate, isClass = false }) {
+// Con rename = { name } cambia el nombre de un grupo o clase que ya existe (solo su creador): onCreate recibe el nombre nuevo.
+export function askCreateGroup({ onCreate, isClass = false, rename = null }) {
   const noun = isClass ? 'clase' : 'grupo';
+  const action = rename ? 'Guardar nombre' : `Crear ${noun}`;
   return openDialog({
-    title: isClass ? 'Crear una clase' : 'Crear un grupo',
+    title: rename ? `Cambiar el nombre de la ${noun}` : isClass ? 'Crear una clase' : 'Crear un grupo',
     build: (close) => {
       const input = h('input', {
         type: 'text',
         id: 'group-name',
         maxlength: 40,
+        value: rename?.name ?? '',
         autocomplete: 'off',
         placeholder: isClass ? 'Ej. Matemáticas 3A' : 'Ej. Cálculo 3B',
         'aria-describedby': 'group-name-hint group-name-error',
         oninput: update,
       });
       const error = h('p', { class: 'form-error', id: 'group-name-error', role: 'alert', hidden: true });
-      const create = h('button', { type: 'submit', class: 'btn btn-primary btn-block', disabled: true }, `Crear ${noun}`);
+      const create = h('button', { type: 'submit', class: 'btn btn-primary btn-block', disabled: true }, action);
       let busy = false;
       function update() {
         create.disabled = busy || input.value.trim() === '';
@@ -253,7 +257,7 @@ export function askCreateGroup({ onCreate, isClass = false }) {
         event.preventDefault();
         if (busy || input.value.trim() === '') return;
         busy = true;
-        create.textContent = 'Creando…';
+        create.textContent = rename ? 'Guardando…' : 'Creando…';
         update();
         try {
           close(await onCreate(input.value));
@@ -262,19 +266,22 @@ export function askCreateGroup({ onCreate, isClass = false }) {
           error.hidden = false;
         } finally {
           busy = false;
-          create.textContent = `Crear ${noun}`;
+          create.textContent = action;
           create.disabled = input.value.trim() === '';
         }
       }
+      update();
       return h(
         'form',
         { class: 'stack', novalidate: true, onsubmit: submit },
         h(
           'p',
           { class: 'muted small' },
-          isClass
-            ? 'Recibirás un código para compartir con tus alumnos (hasta 60 por clase). Puedes crear hasta 10 clases.'
-            : 'Recibirás un código para compartir con tu clase o tu grupo. Puedes crear hasta 3 grupos y estar en hasta 5.',
+          rename
+            ? `El código y los ${isClass ? 'alumnos' : 'miembros'} no cambian; solo el nombre que ven todos.`
+            : isClass
+              ? 'Recibirás un código para compartir con tus alumnos (hasta 60 por clase). Puedes crear hasta 10 clases.'
+              : 'Recibirás un código para compartir con tu clase o tu grupo. Puedes crear hasta 3 grupos y estar en hasta 5.',
         ),
         h(
           'div',

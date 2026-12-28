@@ -1,5 +1,6 @@
 import { HttpError, fromSupabase } from '../utils/errors.js';
 import { DEFAULT_AVATAR } from './profile.service.js';
+import { removeFiles } from '../utils/storage.js';
 
 // Modo online: amigos por código o enlace de invitación, bloqueos, reportes, ranking mensual entre
 // amigos y borrado de la cuenta (los grupos están en groups.service.js, que usa los mismos ayudantes de aquí).
@@ -13,7 +14,7 @@ import { DEFAULT_AVATAR } from './profile.service.js';
 // client/js/privacyNotice.js (hay una prueba que lo comprueba) y, en la base, enable_online exige
 // al menos MIN_AGE años.
 export const MIN_AGE = 13;
-export const NOTICE_VERSION = 5;
+export const NOTICE_VERSION = 6;
 export const CONFIRM_WORD = 'BORRAR';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -67,6 +68,20 @@ const REASONS = {
   bad_description: [400, 'La descripción de la tarea puede tener hasta 2000 caracteres'],
   too_many_class_tasks: [409, 'Esta clase ya tiene 30 tareas (el máximo). Borra alguna para publicar otra'],
   already_added: [409, 'Ya agregaste esa tarea a tus tareas'],
+  // Fotos y cuestionarios (fase 12)
+  bad_kind: [400, 'Tipo de foto no válido'],
+  bad_size: [400, 'La foto es demasiado grande (máximo 600 KB)'],
+  too_many: [409, 'Ya tienes 20 fotos de apuntes y temarios (el máximo). Borra alguna para subir otra'],
+  bad_questions: [400, 'Revisa las preguntas del cuestionario'],
+  no_questions: [400, 'El cuestionario necesita al menos una pregunta'],
+  too_many_questions: [400, 'Un cuestionario puede tener hasta 50 preguntas'],
+  bad_prompt: [400, 'Cada pregunta necesita su texto (máximo 500 caracteres)'],
+  bad_options: [400, 'Una pregunta de opción múltiple necesita de 2 a 5 opciones con texto'],
+  bad_answer: [400, 'Revisa la respuesta correcta de cada pregunta'],
+  bad_scope: [400, 'Un cuestionario es personal o de una clase, no las dos cosas, y no cambia de uno a otro'],
+  bad_answers: [400, 'Las respuestas del cuestionario no tienen el formato correcto'],
+  too_many_quizzes: [409, 'Llegaste al máximo de 30 cuestionarios. Borra alguno para crear otro'],
+  own_class_quiz: [400, 'Eres quien publicó este cuestionario: tus alumnos son quienes lo contestan'],
   // Reportar un error (fase 3 del rediseño)
   bad_message: [400, 'Escribe qué pasó, hasta 1000 caracteres'],
   too_many_reports: [409, 'Ya enviaste 5 reportes hoy. Inténtalo mañana'],
@@ -196,7 +211,7 @@ export async function listFriends(db) {
 
 // Qué devuelve la base de datos de cada fila del ranking. Se copian solo estos campos (nunca ids de
 // personas): lo único nuevo que ven los amigos es cuántas tareas completaste en el mes.
-const RANKING_FIELDS = ['position', 'nickname', 'avatar', 'rank_id', 'rank_name', 'tasks', 'is_me'];
+const RANKING_FIELDS = ['position', 'nickname', 'avatar', 'photo', 'rank_id', 'rank_name', 'tasks', 'is_me'];
 
 // Mismo puesto → primero tú, luego orden alfabético en español; sin apodo, al final.
 export function sortRanking(rows) {
@@ -263,7 +278,7 @@ function cleanToken(value) {
 }
 
 // Motivos de un reporte (los mismos que acepta la base de datos y que ofrece la pantalla).
-export const REPORT_REASONS = ['offensive_nickname', 'harassment', 'spam', 'impersonation', 'other'];
+export const REPORT_REASONS = ['offensive_nickname', 'harassment', 'spam', 'impersonation', 'inappropriate_photo', 'other'];
 export function cleanReason(value) {
   if (typeof value !== 'string' || !REPORT_REASONS.includes(value)) throw failure('bad_reason');
   return value;
@@ -316,6 +331,10 @@ export async function deleteAccount(db, body = {}) {
   if (typeof body.password !== 'string' || body.password === '') {
     throw new HttpError(400, 'Escribe tu contraseña para borrar la cuenta');
   }
+  // Las rutas de las fotos hay que pedirlas ANTES: al borrar la cuenta se borran también sus filas. Con la sesión aún
+  // válida se borran los archivos; si algo falla solo quedan archivos huérfanos que nadie puede leer.
+  const paths = await rpc(db, 'my_photo_paths', {}).catch(() => []);
   await rpcAction(db, 'delete_my_account', { p_password: body.password });
+  await removeFiles(db, paths);
   return { ok: true };
 }

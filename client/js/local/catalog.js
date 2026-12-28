@@ -36,4 +36,34 @@ export const TECHNIQUES = [
     name: 'Active Recall',
     description: 'Practica recordando la respuesta con preguntas y tarjetas antes de mirar tus apuntes.',
   },
+  {
+    id: 5,
+    code: 'leitner',
+    name: 'Repaso espaciado (Leitner)',
+    description: 'Repasa tus tarjetas en cajas: las que sabes vuelven cada vez más espaciadas y las que fallas vuelven pronto.',
+  },
+  {
+    id: 6,
+    code: 'sq3r',
+    name: 'SQ3R',
+    description: 'Lee con preguntas en 5 pasos: hojear, preguntar, leer, recitar y repasar.',
+  },
+  {
+    id: 7,
+    code: 'mind_map',
+    name: 'Mapa mental',
+    description: 'Escribe el tema central y sus ramas en una lista con niveles para ver cómo se conectan las ideas.',
+  },
+  {
+    id: 8,
+    code: 'blurting',
+    name: 'Blurting',
+    description: 'Escribe de memoria todo lo que recuerdas del tema y luego compáralo con tus apuntes para ver qué te faltó.',
+  },
+  {
+    id: 9,
+    code: 'mini_blocks',
+    name: 'Mini-bloques',
+    description: 'Estudia en bloques cortos de 10 minutos con pausas de 3 minutos, para empezar fácil y no cansarte.',
+  },
 ];

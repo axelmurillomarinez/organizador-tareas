@@ -33,6 +33,7 @@ export default function express() {
   app.use = (...args) => app.uses.push(args);
   return app;
 }
+express.raw = () => function rawParser() {};
 express.json = () => function jsonParser() {};
 express.static = () => function staticFiles() {};
 `);

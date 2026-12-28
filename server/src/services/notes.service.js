@@ -1,10 +1,14 @@
 import { HttpError, unwrap } from '../utils/errors.js';
 import { requireTechnique } from './tasks.service.js';
 
-// Campos de texto de cada plantilla
+// Campos de texto de cada plantilla (hay una igual en client/js/tools/notesTool.js y client/js/local)
 const SHAPES = {
   cornell: ['cues', 'notes', 'summary'],
   feynman: ['explanation', 'gaps', 'simplified'],
+  // Fase 12. SQ3R: un texto por paso. Mapa mental: tema central y ramas (una por renglón; con espacios al inicio es un nivel más). Blurting: lo que recordé y lo que me faltó.
+  sq3r: ['survey', 'question', 'read', 'recite', 'review'],
+  mind_map: ['center', 'branches'],
+  blurting: ['recall', 'missing'],
 };
 const CODES = Object.keys(SHAPES);
 // Tamaño máximo de una nota (JSON en bytes). La base de datos acepta hasta 5120: jsonb agrega

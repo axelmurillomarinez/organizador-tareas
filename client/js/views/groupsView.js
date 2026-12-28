@@ -3,6 +3,8 @@ import { userMessage } from '../errors.js';
 import { h, toast, formatDate, STATUS_LABELS } from '../ui.js';
 import { copyText } from '../invite.js';
 import { person, askReportReason, askCreateGroup, askSyllabus, askClassTask } from '../socialDialogs.js';
+import { buildPhotoGallery } from '../photos.js';
+import { buildQuizSection, buildClassQuizResults } from '../quizUi.js';
 
 // Pantalla «Grupos» (#/friends/groups; se llega desde la tarjeta del inicio): grupos o clases con código. Entre miembros solo se ve el
 // apodo, el avatar y el nombre de rango. El código solo lo ve el creador. Estar en un grupo no hace
@@ -10,7 +12,8 @@ import { person, askReportReason, askCreateGroup, askSyllabus, askClassTask } fr
 // lleva un temario que ven todos y, si el maestro sale, se borra para todos. Fase 11B: el maestro publica
 // tareas en su clase y cada alumno decide si las copia a sus tareas («Agregar a mis tareas»). Fase 11C: el maestro
 // ve cuántos la agregaron y la completaron y, en «Ver progreso», el estado de cada alumno en las tareas que ÉL agregó
-// (nunca el resto de su lista). Un alumno que no aceptó el aviso nuevo sale como «Sin datos».
+// (nunca el resto de su lista). Un alumno que no aceptó el aviso nuevo sale como «Sin datos». Fase 12: el creador puede
+// cambiar el nombre y borrar su grupo o clase; la clase tiene fotos del temario y cuestionarios, y el maestro ve las calificaciones.
 
 const formatCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
 const plural = (n) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
@@ -27,10 +30,12 @@ export async function buildGroupsPanel() {
   let progressGroupId = null; // clase con el progreso desplegado (solo su maestro)
   let progress = { class_tasks: [], students: [] };
   let busy = false;
+  let extra = null; // sección de la fase 12 desplegada: { groupId, kind: 'quizzes' | 'photos' | 'results', el }
   const el = h('div', { class: 'stack' });
 
   async function reload() {
     groups = await api.get('/groups');
+    if (extra && !groups.some((g) => g.id === extra.groupId)) extra = null;
     if (openId && groups.some((g) => g.id === openId)) {
       try {
         members = await api.get(`/groups/${openId}/members`);
@@ -148,6 +153,44 @@ export async function buildGroupsPanel() {
     }
     busy = false;
     render();
+  }
+
+  // Fotos del temario, cuestionarios y calificaciones de una clase: se despliega una sola sección a la vez
+  async function toggleExtra(group, kind) {
+    if (busy) return;
+    if (extra?.groupId === group.id && extra.kind === kind) {
+      extra = null;
+      render();
+      return;
+    }
+    busy = true;
+    try {
+      const sectionEl =
+        kind === 'photos'
+          ? buildPhotoGallery({
+              params: { group_id: group.id },
+              canUpload: group.is_creator,
+              canDelete: group.is_creator,
+              title: 'Fotos del temario',
+              hint: group.is_creator ? 'Las fotos que subas las ven todos los alumnos de la clase.' : 'Las sube el maestro.',
+            }).el
+          : kind === 'quizzes'
+            ? buildQuizSection({ params: { group_id: group.id }, canCreate: group.is_creator, title: 'Cuestionarios de la clase', hint: group.is_creator ? 'Los alumnos los contestan las veces que quieran. Tú ves sus calificaciones en «Ver calificaciones».' : 'Puedes contestarlos las veces que quieras.' }).el
+            : await buildClassQuizResults(group.id);
+      extra = { groupId: group.id, kind, el: sectionEl };
+    } catch (error) {
+      toast(userMessage(error), 'error');
+    }
+    busy = false;
+    render();
+  }
+
+  async function renameGroup(group) {
+    if (busy) return;
+    const renamed = await askCreateGroup({ isClass: group.is_class, rename: { name: group.name }, onCreate: (name) => api.patch(`/groups/${group.id}`, { name }) });
+    if (!renamed) return;
+    toast('Nombre cambiado', 'success');
+    await run(async () => {});
   }
 
   async function newClassTask(group) {
@@ -323,8 +366,8 @@ export async function buildGroupsPanel() {
         kind: 'btn-danger',
         ariaLabel: `Borrar la clase ${group.name}`,
         onclick: () => {
-          if (!confirm(`Si borras «${group.name}», la clase se borra para todos sus alumnos y no se puede deshacer. ¿Borrarla?`)) return;
-          run(() => api.post(`/groups/${group.id}/leave`), 'Clase borrada');
+          if (!confirm(`Si borras «${group.name}», la clase se borra para todos sus alumnos, con sus tareas de clase, cuestionarios y fotos, y no se puede deshacer. Las tareas que los alumnos ya agregaron se quedan como tareas normales. ¿Borrarla?`)) return;
+          run(() => api.delete(`/groups/${group.id}`), 'Clase borrada');
         },
       });
     }
@@ -336,6 +379,17 @@ export async function buildGroupsPanel() {
           : `¿Salir de «${group.name}»? Podrás volver con el código ${group.is_class ? 'de la clase' : 'del grupo'}.`;
         if (!confirm(text)) return;
         run(() => api.post(`/groups/${group.id}/leave`), group.is_class ? 'Saliste de la clase' : 'Saliste del grupo');
+      },
+    });
+  }
+
+  function deleteGroupButton(group) {
+    return button('Borrar grupo', {
+      kind: 'btn-danger',
+      ariaLabel: `Borrar el grupo ${group.name}`,
+      onclick: () => {
+        if (!confirm(`Si borras «${group.name}», el grupo se borra para todos sus miembros y no se puede deshacer. ¿Borrarlo?`)) return;
+        run(() => api.delete(`/groups/${group.id}`), 'Grupo borrado');
       },
     });
   }
@@ -369,8 +423,23 @@ export async function buildGroupsPanel() {
         group.is_class &&
           group.is_creator &&
           h('button', { type: 'button', class: 'btn btn-primary', 'aria-expanded': String(progressOpen), onclick: () => toggleProgress(group) }, `${progressOpen ? 'Ocultar' : 'Ver'} progreso`),
+        group.is_creator && button('Cambiar nombre', { ariaLabel: `Cambiar el nombre de ${group.name}`, onclick: () => renameGroup(group) }),
         leaveButton(group),
+        group.is_creator && !group.is_class && deleteGroupButton(group),
       ),
+      group.is_class &&
+        h(
+          'div',
+          { class: 'row' },
+          ...[['quizzes', 'cuestionarios'], ['photos', 'fotos del temario'], ...(group.is_creator ? [['results', 'calificaciones']] : [])].map(([kind, label]) =>
+            h(
+              'button',
+              { type: 'button', class: 'btn btn-ghost', 'aria-expanded': String(extra?.groupId === group.id && extra.kind === kind), onclick: () => toggleExtra(group, kind) },
+              `${extra?.groupId === group.id && extra.kind === kind ? 'Ocultar' : 'Ver'} ${label}`,
+            ),
+          ),
+        ),
+      extra?.groupId === group.id && extra.el,
       tasksOpen && classTasksBlock(group),
       progressOpen && progressBlock(),
       open &&

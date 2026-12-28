@@ -1,9 +1,12 @@
 import { api } from '../api.js';
 import { h, toast } from '../ui.js';
+import { rewardEnabled, rewardForBlock } from '../focusAids.js';
 
-const FOCUS_MIN = 25;
-const BREAK_MIN = 5;
-const LONG_BREAK_MIN = 15;
+// Minutos de enfoque, descanso corto y descanso largo de cada técnica (code de la técnica)
+const TIMES = {
+  pomodoro: { focus: 25, short: 5, long: 15 },
+  mini_blocks: { focus: 10, short: 3, long: 10 },
+};
 const ROUNDS = 4; // después de 4 bloques de enfoque, descanso largo
 
 function format(ms) {
@@ -14,7 +17,8 @@ function format(ms) {
 }
 
 // Temporizador Pomodoro. Cada bloque terminado se guarda en la tarea.
-export function pomodoroTool(root, task) {
+export function pomodoroTool(root, task, technique) {
+  const { focus: FOCUS_MIN, short: BREAK_MIN, long: LONG_BREAK_MIN } = TIMES[technique?.code] ?? TIMES.pomodoro;
   let mode = 'focus'; // 'focus' | 'break'
   let durationMin = FOCUS_MIN;
   let focusDone = 0; // bloques de enfoque terminados en esta visita
@@ -107,7 +111,8 @@ export function pomodoroTool(root, task) {
       });
       if (finishedKind === 'focus') {
         stats = { count: stats.count + 1, minutes: stats.minutes + finishedMinutes };
-        toast('¡Bloque terminado! Toca descansar.', 'success');
+        if (rewardEnabled()) rewardForBlock(stats.count);
+        else toast('¡Bloque terminado! Toca descansar.', 'success');
       } else {
         toast('Descanso terminado. ¡A enfocarse!', 'success');
       }

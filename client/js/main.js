@@ -8,6 +8,7 @@ import { buildTask } from './views/taskView.js';
 import { buildProfile } from './views/profileView.js';
 import { buildFriends } from './views/friendsView.js';
 import { buildDevice } from './views/deviceView.js';
+import { buildSubjects, buildSubject } from './views/subjectsView.js';
 import { buildJoin, buildJoinLocal } from './views/joinView.js';
 import { TOKEN_PATTERN, savePendingInvite, clearPendingInvite, takePendingInvite } from './invite.js';
 import { resumeFocus, clearFocus } from './focus.js';
@@ -112,6 +113,8 @@ async function route() {
       else if (!LOCAL_MODE && location.hash === '#/friends') view = await buildFriends('friends');
       else if (!LOCAL_MODE && location.hash === '#/friends/groups') view = await buildFriends('groups');
       else if (!LOCAL_MODE && location.hash === '#/friends/ranking') view = await buildFriends('ranking');
+      else if (!LOCAL_MODE && location.hash === '#/subjects') view = await buildSubjects();
+      else if (!LOCAL_MODE && /^#\/subjects\/[0-9a-fA-F-]{36}$/.test(location.hash)) view = await buildSubject(location.hash.slice(11).toLowerCase());
       else if (location.hash === '#/device' && LOCAL_MODE) view = await buildDevice();
       else view = await buildHome();
     }

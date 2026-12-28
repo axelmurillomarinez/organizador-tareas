@@ -4,7 +4,7 @@
 import { FriendlyError } from '../errors.js';
 import { TECHNIQUES } from './catalog.js';
 import {
-  AVATAR_FORMAT, NOTE_SHAPES, ORDERS, STATUSES, VIEWS,
+  AVATAR_FORMAT, MAX_STEPS, NOTE_SHAPES, ORDERS, STATUSES, VIEWS,
   cleanNickname, isObject, isRealDate, isUuid, taskRowProblem,
 } from './rules.js';
 
@@ -42,6 +42,7 @@ export function emptyData() {
     pomodoro_sessions: [],
     study_notes: [],
     recall_cards: [],
+    task_steps: [],
     preferences: { task_view: null, difficulty_order: null },
     profile: { nickname: null, avatar: null },
   };
@@ -104,6 +105,7 @@ function readTasks(list) {
       status: raw.status,
       technique_id: raw.technique_id ?? null,
       difficulty: d ?? null,
+      subject_id: null,
       completed_at: completedAt,
       verified_at: verifiedAt,
       created_at: iso(raw.created_at, `${where} (fecha de creación)`),
@@ -166,7 +168,36 @@ function readCards(list, taskIds) {
       if (!trimmed || trimmed.length > 2000) problem(`${where} tiene una pregunta o respuesta inválida`);
       return trimmed;
     };
-    return { id, task_id: raw.task_id, question: text(raw.question), answer: text(raw.answer), created_at: iso(raw.created_at, where) };
+    const box = raw.box ?? 1;
+    if (!Number.isInteger(box) || box < 1 || box > 5) problem(`${where} tiene una caja inválida`);
+    if (raw.next_review != null && !isRealDate(raw.next_review)) problem(`${where} tiene una fecha de repaso inválida`);
+    return {
+      id,
+      task_id: raw.task_id,
+      question: text(raw.question),
+      answer: text(raw.answer),
+      created_at: iso(raw.created_at, where),
+      box,
+      next_review: raw.next_review ?? null,
+      last_reviewed_at: isoOrNull(raw.last_reviewed_at, `${where} (último repaso)`),
+    };
+  });
+}
+
+function readSteps(list, taskIds) {
+  const seen = new Set();
+  return list.map((raw, i) => {
+    const where = `el paso pequeño ${i + 1}`;
+    if (!isObject(raw)) problem(`${where} no es válido`);
+    if (!taskIds.has(raw.task_id)) problem(`${where} pertenece a una tarea que no existe`);
+    if (!Number.isInteger(raw.position) || raw.position < 1 || raw.position > MAX_STEPS) problem(`${where} tiene una posición inválida`);
+    const pair = `${raw.task_id}/${raw.position}`;
+    if (seen.has(pair)) problem(`hay pasos pequeños repetidos (${where})`);
+    seen.add(pair);
+    const text = typeof raw.text === 'string' ? raw.text.trim() : '';
+    if (!text || text.length > 200) problem(`${where} no tiene un texto válido`);
+    if (typeof raw.done !== 'boolean') problem(`${where} tiene una casilla inválida`);
+    return { task_id: raw.task_id, position: raw.position, text, done: raw.done };
   });
 }
 
@@ -212,6 +243,7 @@ function parseData(doc) {
     pomodoro_sessions: readSessions(listOf(doc, 'pomodoro_sessions'), taskIds),
     study_notes: readNotes(listOf(doc, 'study_notes'), taskIds),
     recall_cards: readCards(listOf(doc, 'recall_cards'), taskIds),
+    task_steps: readSteps(listOf(doc, 'task_steps'), taskIds),
     preferences: readPreferences(doc.preferences),
     profile: readProfile(doc.profile),
   };

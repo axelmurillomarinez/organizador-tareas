@@ -22,7 +22,8 @@ const rankingView = read('client/js/views/rankingView.js');
 const friendsView = read('client/js/views/friendsView.js');
 const mainSrc = read('client/js/main.js');
 const css = read('client/css/styles.css');
-const rankFn = sec8.match(/create or replace function public\.get_friends_ranking\(\)[\s\S]*?\n\$\$;/)[0];
+// Fase 12 vuelve a definir esta función (suma la foto y cuenta los puntos de cuestionarios): vale la última definición
+const rankFn = [...schema.matchAll(/create or replace function public\.get_friends_ranking\(\)[\s\S]*?\n\$\$;/g)].at(-1)[0];
 const visFn = sec8.match(/create or replace function public\.set_ranking_visibility\(p_visible boolean\)[\s\S]*?\n\$\$;/)[0];
 const stateFn = sec8.match(/create or replace function public\.online_state\(\)[\s\S]*?\n\$\$;/)[0];
 const noComments = (t) => t.replace(/--.*$/gm, '');
@@ -43,7 +44,7 @@ ok('el bloque no usa claves secretas ni service_role', !/service_role|sb_secret/
 
 // ---- privacidad: qué devuelve el ranking
 const keys = [...rankFn.matchAll(/jsonb_build_object\(\s*'position'[\s\S]*?\)\s*order by/g)].map((m) => [...m[0].matchAll(/'([a-z_]+)',/g)].map((k) => k[1]))[0];
-ok('cada fila del ranking tiene exactamente: position, nickname, avatar, rank_id, rank_name, tasks, is_me', JSON.stringify(keys) === JSON.stringify(['position', 'nickname', 'avatar', 'rank_id', 'rank_name', 'tasks', 'is_me']), JSON.stringify(keys));
+ok('cada fila del ranking tiene exactamente: position, nickname, avatar, photo, rank_id, rank_name, tasks, is_me', JSON.stringify(keys) === JSON.stringify(['position', 'nickname', 'avatar', 'photo', 'rank_id', 'rank_name', 'tasks', 'is_me']), JSON.stringify(keys));
 const serverKeys = [...service.match(/const RANKING_FIELDS = \[([^\]]*)\]/)[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
 ok('el servidor copia justo esos mismos campos y ninguno más', JSON.stringify(serverKeys) === JSON.stringify(keys), `${serverKeys} vs ${keys}`);
 ok('el ranking no devuelve ids de personas, correo, display_name ni títulos o descripciones de tareas', !/user_id'|'id'|email|display_name|'title'|'description'/.test(noComments(rankFn).replace(/auth\.users/g, '')) && !/\bemail\b|display_name/i.test(noComments(rankFn)));

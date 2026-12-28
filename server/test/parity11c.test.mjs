@@ -15,7 +15,9 @@ const num = (re, text) => Number(text.match(re)?.[1]);
 const schema = read('db/schema.sql');
 const HEADER = '-- Progreso de la clase (fase 11C)';
 const start = schema.lastIndexOf('-- ----', schema.indexOf(HEADER));
-const block = schema.slice(start).trimEnd() + '\n';
+// Fase 12 va después, en otro bloque: el de la 11C termina donde empieza ese (su cabecera «-- Fase 12: gran actualización»)
+const end12 = schema.lastIndexOf('-- ====', schema.indexOf('-- Fase 12: gran actualización'));
+const block = schema.slice(start, end12 > start ? end12 : undefined).trimEnd() + '\n';
 const code = noComments(block);
 const migration = read('server/test/fixtures/migracion-fase-11c-progreso-clase.sql');
 const migCode = noComments(migration);
@@ -60,14 +62,14 @@ ok('solo mira las tareas del alumno que vienen de una tarea de ESTA clase (class
 ok('«a tiempo» se compara contra la fecha límite de la CLASE (ct.due_date), no la de la copia, con la hora de Ciudad de México', /t\.completed_at at time zone 'America\/Mexico_City'\)::date <= ct\.due_date/.test(progress) && !/\bt\.due_date/.test(progress) && /t\.status = 'completed' and ct\.due_date is not null/.test(progress));
 ok('sin aviso v5 el alumno sale con shared false y sin tareas (tasks queda null), nunca como «no la agregó»', /case when coalesce\(os\.notice_version, 0\) >= v_min_progress then \(/.test(progress) && /\) end\s*\) order by m\.joined_at, m\.id\)/.test(progress));
 const minProgress = num(/v_min_progress constant integer := (\d+)/, progress);
-ok(`el aviso mínimo del progreso (${minProgress}) es la versión vigente del aviso en servidor y cliente (y mayor que la del conteo agregado)`, minProgress === num(/export const NOTICE_VERSION = (\d+)/, onlineSvc) && minProgress === noticeVersion && minProgress === 5 && minProgress > num(/v_min_notice constant integer := (\d+)/, list));
+ok(`el aviso mínimo del progreso (${minProgress}) es la versión vigente del aviso en servidor y cliente (y mayor que la del conteo agregado)`, num(/export const NOTICE_VERSION = (\d+)/, onlineSvc) >= minProgress && minProgress === 5 && noticeVersion >= minProgress && minProgress > num(/v_min_notice constant integer := (\d+)/, list));
 ok('completed_count en list_class_tasks: solo el maestro, solo tareas completadas y solo alumnos con el aviso v5', /'completed_count', case when v_uid = v_creator then \(/.test(list) && /coalesce\(os\.notice_version, 0\) >= v_min_progress\s+where t\.class_task_id = ct\.id and t\.status = 'completed'/.test(list) && num(/v_min_progress constant integer := (\d+)/, list) === minProgress);
 
 // ---- servidor
 ok('la ruta GET /:id/progress existe y llama a getClassProgress', groupsRoutes.includes("router.get('/:id/progress'") && /getClassProgress\(req\.db, req\.params\.id\)/.test(groupsRoutes));
 ok('el servicio solo pasa por class_progress (rpcAction) y deja solo campos conocidos', groupsSvc.includes("rpcAction(db, 'class_progress'") && !/\.from\('tasks'\)|\.from\('class_tasks'\)/.test(groupsSvc) && /id: s\.id,\s*nickname: s\.nickname \?\? null,\s*avatar: s\.avatar \?\? DEFAULT_AVATAR,\s*shared: s\.shared === true,/.test(groupsSvc));
 ok('el servicio no devuelve user_id ni correo en el progreso', !/user_id|email/.test(groupsSvc.slice(groupsSvc.indexOf('export async function getClassProgress'), groupsSvc.indexOf('// body: { title, description?, due_date? }'))));
-ok('NOTICE_VERSION: la misma en servidor y cliente, y pasó de 4 a 5', num(/export const NOTICE_VERSION = (\d+)/, onlineSvc) === noticeVersion && noticeVersion === 5);
+ok('NOTICE_VERSION: la misma en servidor y cliente, y al menos 5 (la fase 12 la sube a 6)', num(/export const NOTICE_VERSION = (\d+)/, onlineSvc) === noticeVersion && noticeVersion >= 5);
 ok('sw.js no cambió: sigue siendo network-first sin lista de archivos', /network-first|networkFirst|fetch\(request\)/i.test(sw) && !/addAll\(\[/.test(sw));
 
 // ---- cliente

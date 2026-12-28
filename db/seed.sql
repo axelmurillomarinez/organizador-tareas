@@ -21,7 +21,17 @@ insert into public.study_techniques (id, code, name, description) values
   (3, 'feynman',       'Técnica Feynman',
       'Explica el tema con palabras simples, detecta tus lagunas y vuelve a estudiarlas.'),
   (4, 'active_recall', 'Active Recall',
-      'Practica recordando la respuesta con preguntas y tarjetas antes de mirar tus apuntes.')
+      'Practica recordando la respuesta con preguntas y tarjetas antes de mirar tus apuntes.'),
+  (5, 'leitner',       'Repaso espaciado (Leitner)',
+      'Repasa tus tarjetas en cajas: las que sabes vuelven cada vez más espaciadas y las que fallas vuelven pronto.'),
+  (6, 'sq3r',          'SQ3R',
+      'Lee con preguntas en 5 pasos: hojear, preguntar, leer, recitar y repasar.'),
+  (7, 'mind_map',      'Mapa mental',
+      'Escribe el tema central y sus ramas en una lista con niveles para ver cómo se conectan las ideas.'),
+  (8, 'blurting',      'Blurting',
+      'Escribe de memoria todo lo que recuerdas del tema y luego compáralo con tus apuntes para ver qué te faltó.'),
+  (9, 'mini_blocks',   'Mini-bloques',
+      'Estudia en bloques cortos de 10 minutos con pausas de 3 minutos, para empezar fácil y no cansarte.')
 on conflict (id) do update
   set code        = excluded.code,
       name        = excluded.name,

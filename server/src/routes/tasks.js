@@ -3,6 +3,7 @@ import * as tasks from '../services/tasks.service.js';
 import * as pomodoro from '../services/pomodoro.service.js';
 import * as notes from '../services/notes.service.js';
 import * as cards from '../services/cards.service.js';
+import * as steps from '../services/steps.service.js';
 import { getProgress } from '../services/progress.service.js';
 import * as verifier from '../services/verifier.service.js';
 
@@ -72,6 +73,16 @@ router.get('/:id/cards', async (req, res) => {
 
 router.post('/:id/cards', async (req, res) => {
   res.status(201).json(await cards.createCard(req.db, req.user.id, req.params.id, req.body ?? {}));
+});
+
+// --- Pasos pequeños (cualquier técnica) ---
+router.get('/:id/steps', async (req, res) => {
+  res.json(await steps.listSteps(req.db, req.params.id));
+});
+
+// Cuerpo: { steps: [{ text, done }] } (de 3 a 7 pasos, o [] para quitarlos). Reemplaza la lista.
+router.put('/:id/steps', async (req, res) => {
+  res.json(await steps.saveSteps(req.db, req.user.id, req.params.id, req.body ?? {}));
 });
 
 export default router;

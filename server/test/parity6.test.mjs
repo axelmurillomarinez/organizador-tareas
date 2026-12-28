@@ -49,6 +49,9 @@ ok('el comentario del SQL menciona la edad vigente', sqlComment && Number(sqlCom
 // ---- motivos de fallo: todo motivo que devuelve el SQL tiene mensaje en el servidor
 const sqlReasons = new Set([...schema.matchAll(/'reason',\s*(?:'([a-z_]+)'|\s*case[\s\S]*?end)/g)].flatMap((m) => (m[1] ? [m[1]] : [])));
 for (const m of schema.matchAll(/when v_f\.status = 'accepted' then '([a-z_]+)'|when v_f\.requester_id = v_uid then '([a-z_]+)'|else '([a-z_]+)' end\);/g)) for (const r of m.slice(1)) if (r) sqlReasons.add(r);
+// Fase 12: las preguntas de un cuestionario devuelven su problema como texto simple desde quiz_questions_problem
+const qFn = schema.match(/create or replace function public\.quiz_questions_problem\(p jsonb\)[\s\S]*?\n\$\$;/)[0];
+for (const m of qFn.matchAll(/return '([a-z_]+)'/g)) sqlReasons.add(m[1]);
 const serverReasons = new Set([...serviceSrc.matchAll(/^  ([a-z_]+): \[(\d+),/gm)].map((m) => m[1]));
 const missing = [...sqlReasons].filter((r) => !serverReasons.has(r));
 ok(`el servidor traduce los ${sqlReasons.size} motivos de fallo del SQL`, sqlReasons.size >= 14 && missing.length === 0, `faltan: ${missing}`);
@@ -57,7 +60,7 @@ ok('el servidor no tiene motivos que el SQL nunca devuelve', unused.length === 0
 
 // ---- cada función que llama el servidor existe, con esos parámetros, y authenticated puede ejecutarla
 const calls = [...serviceSrc.matchAll(/(?:rpc|rpcAction)\(db, '([a-z_]+)', (\{[^}]*\})/g)].map((m) => ({ name: m[1], args: m[2] }));
-ok('el servidor (online.service) llama a 20 funciones distintas de la base', new Set(calls.map((c) => c.name)).size === 20, [...new Set(calls.map((c) => c.name))].join());
+ok('el servidor (online.service) llama a 21 funciones distintas de la base (fase 12 suma my_photo_paths)', new Set(calls.map((c) => c.name)).size === 21, [...new Set(calls.map((c) => c.name))].join());
 for (const { name, args } of calls) {
   const fn = schema.match(new RegExp(`create or replace function public\\.${name}\\(([^)]*)\\)`));
   ok(`SQL define ${name}`, Boolean(fn));
@@ -72,7 +75,7 @@ for (const { name, args } of calls) {
 // ninguna función nueva se queda con los permisos de fábrica
 const defined = [...schema.matchAll(/create or replace function public\.([a-z_]+)\(([^)]*)\)/g)].map((m) => ({ name: m[1], sig: m[2].split(',').map((p) => p.trim().split(/\s+/)[1]).filter(Boolean).join(', ') }));
 const newFns = defined.filter((f) => !['handle_new_user', 'set_task_completed_at'].includes(f.name));
-ok(`las ${newFns.length} funciones nuevas tienen su REVOKE explícito`, newFns.length === 51 && newFns.every((f) => schema.includes(`revoke all on function public.${f.name}(${f.sig}) from public, anon, authenticated;`)), newFns.map((f) => f.name).join());
+ok(`las ${newFns.length} funciones nuevas tienen su REVOKE explícito`, newFns.length === 82 && newFns.every((f) => schema.includes(`revoke all on function public.${f.name}(${f.sig}) from public, anon, authenticated;`)), newFns.map((f) => f.name).join());
 ok('nunca se da EXECUTE a anon ni a public', !/grant execute on function[^;]*to[^;]*\b(anon|public)\b/i.test(schema));
 ok('las tablas nuevas no reciben GRANT', !/grant [a-z, ]+ on (table )?public\.(online_settings|friendships|user_blocks|friend_code_attempts)\b/i.test(schema));
 ok('el schema no usa claves secretas ni service_role', !/service_role|sb_secret/i.test(schema.slice(schema.indexOf('Amigos online'))));
@@ -94,7 +97,7 @@ ok('la restricción de apodos es NOT VALID', /check \(nickname is null or public
 
 // ---- el aviso: dice lo que de verdad hace la app
 ok('el aviso nombra la edad y no pide fecha de nacimiento', /declaraste tener \$\{MIN_AGE\} años o más/.test(noticeSrc) && /No guardamos tu edad real ni tu fecha de nacimiento/.test(noticeSrc));
-ok('el aviso dice que los amigos ven solo apodo, avatar y rango', /Solo tu apodo, tu avatar y el nombre de tu rango/.test(noticeSrc));
+ok('el aviso dice que los amigos ven solo apodo, avatar y rango', /Solo tu apodo, tu avatar \(o tu foto de perfil, si subiste una\) y el nombre de tu rango/.test(noticeSrc));
 ok('el aviso tiene el marcador del correo de contacto (hasta que se escriba el real)', /CONTACT_EMAIL = '\[CORREO DE CONTACTO\]'|CONTACT_EMAIL = '[^']+@[^']+'/.test(noticeSrc));
 // lo que se pide en el SQL para que lo muestren los amigos es solo apodo, avatar y rango
 const listFns = schema.match(/create or replace function public\.list_friends\(\)[\s\S]*?\n\$\$;/)[0];

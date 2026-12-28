@@ -25,7 +25,7 @@ export function Router() {
   return router;
 }
 export default function express() {}
-express.json = () => () => {}; express.static = () => () => {};
+express.raw = () => () => {}; express.json = () => () => {}; express.static = () => () => {};
 `);
 writeFileSync(`${TMP}/node_modules/dotenv/config.js`, '');
 writeFileSync(`${TMP}/node_modules/cors/index.js`, 'export default () => () => {};');
@@ -81,19 +81,19 @@ const rpcError = (code, message = 'x') => ({ data: null, error: { code, message 
 
 // ---------------------------------------------------------------- activar / apagar / código
 {
-  for (const [label, body] of [['sin cuerpo', undefined], ['vacío', {}], ['age_confirmed texto', { age_confirmed: 'true', notice_version: 5 }], ['age_confirmed false', { age_confirmed: false, notice_version: 5 }], ['age_confirmed 1', { age_confirmed: 1, notice_version: 5 }]]) {
+  for (const [label, body] of [['sin cuerpo', undefined], ['vacío', {}], ['age_confirmed texto', { age_confirmed: 'true', notice_version: 6 }], ['age_confirmed false', { age_confirmed: false, notice_version: 6 }], ['age_confirmed 1', { age_confirmed: 1, notice_version: 6 }]]) {
     const db = mockDb(); const r = await outcome(() => svc.enableOnline(db, body));
     ok(`activar ${label} → 400 sin llamar a la base`, r.status === 400 && db.calls.length === 0, JSON.stringify(r));
   }
-  for (const v of [undefined, 0, 1, 2, 3, 4, '5', null, 4.5, 6]) {
+  for (const v of [undefined, 0, 1, 2, 3, 4, 5, '6', null, 5.5, 7]) {
     const db = mockDb(); const r = await outcome(() => svc.enableOnline(db, { age_confirmed: true, notice_version: v }));
     ok(`activar con versión de aviso ${JSON.stringify(v)} → 400`, r.status === 400 && /aviso/.test(r.message) && db.calls.length === 0, JSON.stringify(r));
   }
   const db = mockDb({ enable_online: data({ ok: true, enabled: true, friend_code: 'ABCD2345', age_declared: 13, notice_version: 1 }) });
-  const r = await svc.enableOnline(db, { age_confirmed: true, notice_version: 5, age: 99, p_age_declared: 1 });
-  ok('activar: manda MIN_AGE y la versión del servidor, no lo que diga el cliente', JSON.stringify(db.calls) === JSON.stringify([['enable_online', { p_age_declared: 13, p_notice_version: 5 }]]), JSON.stringify(db.calls));
+  const r = await svc.enableOnline(db, { age_confirmed: true, notice_version: 6, age: 99, p_age_declared: 1 });
+  ok('activar: manda MIN_AGE y la versión del servidor, no lo que diga el cliente', JSON.stringify(db.calls) === JSON.stringify([['enable_online', { p_age_declared: 13, p_notice_version: 6 }]]), JSON.stringify(db.calls));
   ok('activar: devuelve el estado sin «ok»', r.enabled === true && r.friend_code === 'ABCD2345' && !('ok' in r));
-  const e = await outcome(() => svc.enableOnline(mockDb({ enable_online: data({ ok: false, reason: 'age_required' }) }), { age_confirmed: true, notice_version: 5 }));
+  const e = await outcome(() => svc.enableOnline(mockDb({ enable_online: data({ ok: false, reason: 'age_required' }) }), { age_confirmed: true, notice_version: 6 }));
   ok('activar: motivo age_required → 400', e.status === 400 && /13/.test(e.message), JSON.stringify(e));
   const off = await svc.disableOnline(mockDb({ disable_online: data({ ok: true, enabled: false, friend_code: 'X' }) }));
   ok('apagar: estado apagado sin código', off.enabled === false && off.friend_code === null);
@@ -197,7 +197,7 @@ const rpcError = (code, message = 'x') => ({ data: null, error: { code, message 
   }
   const db = mockDb({ delete_my_account: data({ ok: true }) });
   const r = await svc.deleteAccount(db, { confirm: 'BORRAR', password: 'clave-de-prueba', user_id: 'otra-persona', id: 'x' });
-  ok('borrar cuenta: llama a delete_my_account solo con la contraseña (no se puede apuntar a otra persona)', JSON.stringify(db.calls) === JSON.stringify([['delete_my_account', { p_password: 'clave-de-prueba' }]]) && JSON.stringify(r) === '{"ok":true}', JSON.stringify(db.calls));
+  ok('borrar cuenta: llama a delete_my_account solo con la contraseña (no se puede apuntar a otra persona)', JSON.stringify(db.calls) === JSON.stringify([['my_photo_paths', {}], ['delete_my_account', { p_password: 'clave-de-prueba' }]]) && JSON.stringify(r) === '{"ok":true}', JSON.stringify(db.calls));
   const e = await outcome(() => svc.deleteAccount(mockDb({ delete_my_account: rpcError('42501', 'denied') }), { confirm: 'BORRAR', password: 'x' }));
   ok('borrar cuenta con error de la base → no dice que se borró', e.status === 403);
 }
@@ -226,7 +226,7 @@ async function hit(router, method, path, { params = {}, body, db, headers = {} }
   let res = await hit(onlineRouter, 'GET', '/', { db });
   ok('GET /online → 200 con el estado', res.statusCode === 200 && res.body.friend_code === 'ABCD2345');
   db = mockDb({ enable_online: data({ ok: true, enabled: true, friend_code: 'ABCD2345' }) });
-  res = await hit(onlineRouter, 'POST', '/enable', { db, body: { age_confirmed: true, notice_version: 5 } });
+  res = await hit(onlineRouter, 'POST', '/enable', { db, body: { age_confirmed: true, notice_version: 6 } });
   ok('POST /online/enable → 200', res.statusCode === 200 && res.body.enabled === true);
   ok('POST /online/enable sin cuerpo → error 400 (lanzado)', await (async () => { try { await onlineRouter.routes.find((r) => r.path === '/enable').handlers[0]({ db: mockDb(), body: undefined, params: {} }, fakeRes()); return false; } catch (e) { return e.status === 400; } })());
   db = mockDb({ send_friend_request: data({ ok: true, id: ID, nickname: 'Ana', avatar: 'zorro' }) });
@@ -278,7 +278,7 @@ async function hit(router, method, path, { params = {}, body, db, headers = {} }
   const r = await svc.getRanking(db);
   ok('ranking: llama a get_friends_ranking sin argumentos (no se puede pedir el de otra persona)', JSON.stringify(db.calls) === JSON.stringify([['get_friends_ranking', {}]]), JSON.stringify(db.calls));
   ok('ranking: devuelve mes, joined, tope diario y filas', r.month === '2026-12' && r.joined === true && r.daily_cap === 10 && r.rows.length === 2);
-  ok('ranking: cada fila trae solo puesto, apodo, avatar, rango, tareas y si eres tú', r.rows.every((x) => JSON.stringify(Object.keys(x).sort()) === JSON.stringify(['avatar', 'is_me', 'nickname', 'position', 'rank_id', 'rank_name', 'tasks'])), JSON.stringify(r.rows[0]));
+  ok('ranking: cada fila trae solo puesto, apodo, avatar, foto, rango, tareas y si eres tú', r.rows.every((x) => JSON.stringify(Object.keys(x).sort()) === JSON.stringify(['avatar', 'is_me', 'nickname', 'photo', 'position', 'rank_id', 'rank_name', 'tasks'])), JSON.stringify(r.rows[0]));
 
   // privacidad: aunque la base devolviera de más, no se deja pasar
   const leaky = await svc.getRanking(mockDb({ get_friends_ranking: data(full([row(1, 'Ana', 7, { user_id: ID, id: ID, email: 'a@b.c', display_name: 'Ana Real', title: 'Mi tarea secreta', completed: 99 })], { user_id: ID, email: 'x@y.z' })) }));

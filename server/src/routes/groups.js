@@ -8,6 +8,8 @@ import {
   setSyllabus,
   listClassTasks,
   getClassProgress,
+  renameGroup,
+  deleteGroup,
   createClassTask,
   deleteClassTask,
   addClassTask,
@@ -19,6 +21,7 @@ import {
   blockMember,
   reportMember,
 } from '../services/groups.service.js';
+import { getClassQuizResults } from '../services/quizzes.service.js';
 
 // Grupos o clases. Montado en /api/groups.
 const router = Router();
@@ -56,6 +59,20 @@ router.get('/:id/tasks', async (req, res) => {
 // Progreso de los alumnos (fase 11C): solo el maestro de la clase.
 router.get('/:id/progress', async (req, res) => {
   res.json(await getClassProgress(req.db, req.params.id));
+});
+
+// Calificaciones de los cuestionarios de la clase (fase 12): solo el maestro de la clase.
+router.get('/:id/quiz-results', async (req, res) => {
+  res.json(await getClassQuizResults(req.db, req.params.id));
+});
+
+// Renombrar y borrar (fase 12): solo el creador. Van al final de las rutas con :id para no tapar a las demás.
+router.patch('/:id', async (req, res) => {
+  res.json(await renameGroup(req.db, req.params.id, req.body ?? {}));
+});
+
+router.delete('/:id', async (req, res) => {
+  res.json(await deleteGroup(req.db, req.params.id));
 });
 
 router.post('/:id/tasks', async (req, res) => {

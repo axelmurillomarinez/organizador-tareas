@@ -1,6 +1,7 @@
 import { HttpError } from '../utils/errors.js';
 import { DEFAULT_AVATAR } from './profile.service.js';
 import { rpc, rpcAction, assertId, cleanReason, sortByNickname } from './online.service.js';
+import { removeFiles } from '../utils/storage.js';
 
 // Grupos o clases. Todo pasa por funciones de la base de datos (db/schema.sql, sección
 // «Invitaciones por enlace, reportes y grupos o clases»). Entre miembros solo se ve el apodo, el
@@ -185,6 +186,7 @@ export async function listMembers(db, groupId) {
     id: m.id,
     nickname: m.nickname ?? null,
     avatar: m.avatar ?? DEFAULT_AVATAR,
+    photo: m.photo ?? null,
     rank_id: m.rank_id ?? null,
     rank_name: m.rank_name ?? null,
     is_creator: m.is_creator === true,
@@ -195,8 +197,25 @@ export async function listMembers(db, groupId) {
 }
 
 export async function leaveGroup(db, groupId) {
+  // Si quien sale es el maestro de la clase, la clase se borra y sus fotos con ella: las rutas se piden antes.
+  const paths = await rpc(db, 'class_photo_paths', { p_group_id: assertId(groupId) }).catch(() => []);
   const result = await rpcAction(db, 'leave_group', { p_group_id: assertId(groupId) });
+  if (result.group_deleted === true) await removeFiles(db, paths);
   return { ok: true, group_deleted: result.group_deleted === true };
+}
+
+// body: { name }. Solo el creador del grupo o clase (fase 12).
+export async function renameGroup(db, groupId, body = {}) {
+  const result = await rpcAction(db, 'rename_group', { p_group_id: assertId(groupId), p_name: cleanName(body) });
+  return { name: result.name };
+}
+
+// Borra el grupo o clase (solo su creador): se van miembros, tareas de clase, cuestionarios y fotos de la clase. Las
+// tareas que los alumnos ya agregaron se quedan como tareas normales. No se puede deshacer.
+export async function deleteGroup(db, groupId) {
+  const result = await rpcAction(db, 'delete_group', { p_group_id: assertId(groupId) });
+  await removeFiles(db, result.paths);
+  return { ok: true };
 }
 
 export async function regenerateGroupCode(db, groupId) {

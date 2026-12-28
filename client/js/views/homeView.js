@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { getTechniques } from '../techniques.js';
+import { getTechniques, techniqueOptions } from '../techniques.js';
 import { h, toast, celebrateCompletion, formatDeadline, isOverdue, scheduleFields, buildSchedule } from '../ui.js';
 import { openRanksDialog } from '../ranksDialog.js';
 import { askVerification } from '../verifyDialog.js';
@@ -7,7 +7,10 @@ import { createBoard, KANBAN_BOARD } from '../board.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
 import { createNavMenu } from '../nav.js';
 import { stopFocusIf } from '../focus.js';
-import { DEFAULT_PROFILE, avatarEmoji } from '../avatars.js';
+import { DEFAULT_PROFILE } from '../avatars.js';
+import { avatarNode } from '../photos.js';
+import { loadSubjects, subjectOptions } from '../subjectSelect.js';
+import { buildReviewCard } from './homeReview.js';
 import { LOCAL_MODE, isNoticeSeen, markNoticeSeen } from '../local/mode.js';
 import { buildFriendsCard } from './homeFriends.js';
 import { buildGroupsCard, buildRankingCard } from './homeSocial.js';
@@ -38,7 +41,7 @@ function countUp(el, from, to, text) {
 }
 
 export async function buildHome() {
-  const [techniques, initialProgress, initialTasks, preferences, profile] = await Promise.all([
+  const [techniques, initialProgress, initialTasks, preferences, profile, subjects] = await Promise.all([
     getTechniques(),
     api.get('/progress'),
     api.get('/tasks'),
@@ -46,8 +49,10 @@ export async function buildHome() {
     api.get('/preferences').catch(() => DEFAULT_PREFERENCES),
     // Lo mismo con el perfil: si no carga, se muestra el avatar por defecto y sin apodo
     api.get('/profile').catch(() => DEFAULT_PROFILE),
+    loadSubjects(),
   ]);
   const techById = new Map(techniques.map((t) => [t.id, t]));
+  const subjectById = new Map(subjects.map((s) => [s.id, s]));
 
   let progress = initialProgress;
   let tasks = initialTasks;
@@ -64,12 +69,13 @@ export async function buildHome() {
   const friendsCard = LOCAL_MODE
     ? null
     : buildFriendsCard({
-        getMine: () => ({ nickname: profile.nickname, avatar: profile.avatar, rank_id: progress.rank_id, rank_name: progress.rank_name }),
+        getMine: () => ({ nickname: profile.nickname, avatar: profile.avatar, photo: profile.photo, rank_id: progress.rank_id, rank_name: progress.rank_name }),
         onState: (state) => {
           groupsCard.start(state);
           rankingCard.start(state);
         },
       });
+  const reviewCard = buildReviewCard(); // «Repasar hoy»: sale solo si hay tarjetas que repasar
   const listEl = h('section', { 'aria-label': 'Lista de tareas' });
 
   // ---------- Rango y barra de experiencia ----------
@@ -95,7 +101,7 @@ export async function buildHome() {
         h(
           'div',
           { class: 'rank-lead' },
-          h('span', { class: 'avatar', 'aria-hidden': 'true' }, avatarEmoji(profile.avatar)),
+          avatarNode(profile),
           h(
             'div',
             {},
@@ -206,6 +212,7 @@ export async function buildHome() {
           'span',
           { class: 'task-meta' },
           technique && h('span', { class: 'chip chip-accent' }, technique.name),
+          subjectById.get(task.subject_id) && h('span', { class: 'chip' }, subjectById.get(task.subject_id).name),
           done && technique && h('span', { class: `chip${task.verified_at ? ' chip-accent' : ''}` }, task.verified_at ? '✓ Verificada' : 'Sin verificar'),
           task.status === 'in_progress' && h('span', { class: 'chip' }, 'En progreso'),
           task.due_date &&
@@ -345,9 +352,9 @@ export async function buildHome() {
   const techSelect = h(
     'select',
     {},
-    h('option', { value: '' }, 'Sin técnica'),
-    ...techniques.map((t) => h('option', { value: t.id }, t.name)),
+    ...techniqueOptions(techniques),
   );
+  const subjectSelect = subjects.length > 0 ? h('select', { 'aria-label': 'Materia' }, ...subjectOptions(subjects)) : null;
   // Botón que abre el panel con la guía de la técnica elegida (desactivado con «Sin técnica»)
   const guideButton = h(
     'button',
@@ -380,6 +387,7 @@ export async function buildHome() {
         title,
         ...when.value,
         technique_id: techSelect.value ? Number(techSelect.value) : null,
+        ...(subjectSelect && subjectSelect.value ? { subject_id: subjectSelect.value } : {}),
       });
       form.reset();
       schedule.sync();
@@ -405,6 +413,7 @@ export async function buildHome() {
       h('label', { class: 'field' }, h('span', {}, 'Fecha límite (opcional)'), dueInput),
       h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Técnica de estudio'), techSelect), guideButton),
     ),
+    subjectSelect && h('label', { class: 'field' }, h('span', {}, 'Materia (opcional)'), subjectSelect),
     schedule.el,
     addButton,
   );
@@ -449,6 +458,7 @@ export async function buildHome() {
     ),
     LOCAL_MODE && !isNoticeSeen() && buildLocalNotice(),
     progressEl,
+    reviewCard.el,
     friendsCard?.el,
     groupsCard?.el,
     rankingCard?.el,
@@ -460,6 +470,7 @@ export async function buildHome() {
   renderProgress();
   renderViewBar();
   renderList();
+  reviewCard.start();
 
   return {
     el,

@@ -3,9 +3,9 @@
 import { FriendlyError, apiErrorMessage } from '../errors.js';
 import { RANKS, TECHNIQUES } from './catalog.js';
 import {
-  HttpError, NOTE_SHAPES, STATUSES, evaluateEvidence, isUuid, isVerified, nextCompletedAt, nextVerifiedAt,
-  parseNoteContent, parsePreferencesInput, parseProfileInput, parseQuizClaim, parseSessionInput, parseTaskInput,
-  requireText, taskRowProblem,
+  FOCUS_CODES, HttpError, LEITNER_DAYS, NOTE_CODES, NOTE_SHAPES, STATUSES, evaluateEvidence, isUuid, isVerified, nextBox,
+  nextCompletedAt, nextVerifiedAt, parseNoteContent, parsePreferencesInput, parseProfileInput, parseQuizClaim,
+  parseReviewInput, parseSessionInput, parseStepsInput, parseTaskInput, requireText, taskRowProblem,
 } from './rules.js';
 import { LOCAL_USER_ID } from './mode.js';
 import { newId, readData, update } from './store.js';
@@ -92,6 +92,7 @@ function createTask(body) {
       status,
       technique_id: input.technique_id ?? null,
       difficulty: input.difficulty ?? null,
+      subject_id: input.subject_id ?? null,
       completed_at: nextCompletedAt(null, status, now),
       verified_at: nextVerifiedAt(null, status, false, now),
       created_at: now,
@@ -127,6 +128,7 @@ function deleteTask(id) {
     data.pomodoro_sessions = data.pomodoro_sessions.filter((s) => s.task_id !== id);
     data.study_notes = data.study_notes.filter((n) => n.task_id !== id);
     data.recall_cards = data.recall_cards.filter((c) => c.task_id !== id);
+    data.task_steps = data.task_steps.filter((s) => s.task_id !== id);
   });
   return null;
 }
@@ -136,14 +138,17 @@ function verificationOf(data, taskId) {
   const task = findTask(data, taskId);
   if (task.technique_id == null) return { task_id: task.id, ...evaluateEvidence(null) };
   const code = TECHNIQUES.find((t) => t.id === task.technique_id)?.code;
-  const evidence = {};
-  if (code === 'pomodoro') {
+  const steps = data.task_steps.filter((s) => s.task_id === task.id);
+  const evidence = { steps: { total: steps.length, done: steps.filter((s) => s.done).length } };
+  if (FOCUS_CODES.includes(code)) {
     evidence.focusBlocks = data.pomodoro_sessions.filter((s) => s.task_id === task.id && s.kind === 'focus').length;
-  } else if (code === 'cornell' || code === 'feynman') {
+  } else if (NOTE_CODES.includes(code)) {
     const row = data.study_notes.find((n) => n.task_id === task.id && n.technique_id === task.technique_id);
     evidence.note = row?.content ?? null;
   } else if (code === 'active_recall') {
     evidence.cards = data.recall_cards.filter((c) => c.task_id === task.id).length;
+  } else if (code === 'leitner') {
+    evidence.reviewedCards = data.recall_cards.filter((c) => c.task_id === task.id && c.last_reviewed_at != null).length;
   }
   return { task_id: task.id, ...evaluateEvidence(code, evidence) };
 }
@@ -166,13 +171,13 @@ function completeTask(id, body) {
 // ---------- Pomodoro ----------
 function listSessions(taskId) {
   const data = readData();
-  requireTechnique(data, taskId, ['pomodoro']);
+  requireTechnique(data, taskId, FOCUS_CODES);
   return newestFirst(data.pomodoro_sessions.filter((s) => s.task_id === taskId), 'started_at');
 }
 
 function createSession(taskId, body) {
   return update((data) => {
-    requireTechnique(data, taskId, ['pomodoro']);
+    requireTechnique(data, taskId, FOCUS_CODES);
     const input = parseSessionInput(body);
     const row = { id: newId(), task_id: taskId, finished_at: null, ...input };
     row.started_at ??= new Date().toISOString();
@@ -210,22 +215,27 @@ function saveNote(taskId, body) {
   });
 }
 
-// ---------- Tarjetas (Active Recall) ----------
+// ---------- Tarjetas (Active Recall y Repaso espaciado) ----------
+const CARD_CODES = ['active_recall', 'leitner'];
+
 function listCards(taskId) {
   const data = readData();
-  requireTechnique(data, taskId, ['active_recall']);
+  requireTechnique(data, taskId, CARD_CODES);
   return oldestFirst(data.recall_cards.filter((c) => c.task_id === taskId), 'created_at');
 }
 
 function createCard(taskId, body) {
   return update((data) => {
-    requireTechnique(data, taskId, ['active_recall']);
+    requireTechnique(data, taskId, CARD_CODES);
     const row = {
       id: newId(),
       task_id: taskId,
       question: requireText(body.question, 'question'),
       answer: requireText(body.answer, 'answer'),
       created_at: new Date().toISOString(),
+      box: 1,
+      next_review: null,
+      last_reviewed_at: null,
     };
     data.recall_cards.push(row);
     return row;
@@ -240,6 +250,61 @@ function deleteCard(id) {
   });
   return null;
 }
+
+// Día de hoy (AAAA-MM-DD) en la hora del dispositivo, más n días
+function dayPlus(n) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// Repaso espaciado: misma regla que review_card en la base de datos
+function reviewCard(id, body) {
+  const known = parseReviewInput(body);
+  return update((data) => {
+    if (!isUuid(id)) throw new HttpError(400, BAD_ID);
+    const card = data.recall_cards.find((c) => c.id === id);
+    if (!card) throw new HttpError(404, 'No se encontró: puede que ya haya cambiado. Actualiza la pantalla');
+    card.box = nextBox(card.box, known);
+    card.next_review = dayPlus(LEITNER_DAYS[card.box - 1]);
+    card.last_reviewed_at = new Date().toISOString();
+    return { box: card.box, next_review: card.next_review };
+  });
+}
+
+// «Repasar hoy»: tarjetas de tareas con la técnica Leitner que tocan hoy o antes (máximo 50)
+function dueCards() {
+  const data = readData();
+  const today = dayPlus(0);
+  const leitner = TECHNIQUES.find((t) => t.code === 'leitner').id;
+  const titles = new Map(data.tasks.filter((t) => t.technique_id === leitner).map((t) => [t.id, t.title]));
+  return data.recall_cards
+    .filter((c) => titles.has(c.task_id) && (c.next_review == null || c.next_review <= today))
+    .sort((a, b) => (a.next_review ?? '') < (b.next_review ?? '') ? -1 : (a.next_review ?? '') > (b.next_review ?? '') ? 1 : a.created_at < b.created_at ? -1 : 1)
+    .slice(0, 50)
+    .map((c) => ({ id: c.id, task_id: c.task_id, task_title: titles.get(c.task_id), question: c.question, answer: c.answer, box: c.box }));
+}
+
+// ---------- Pasos pequeños ----------
+function listSteps(taskId) {
+  const data = readData();
+  findTask(data, taskId);
+  return data.task_steps.filter((s) => s.task_id === taskId).sort((a, b) => a.position - b.position).map(({ position, text, done }) => ({ position, text, done }));
+}
+
+function saveSteps(taskId, body) {
+  const rows = parseStepsInput(body);
+  update((data) => {
+    findTask(data, taskId);
+    data.task_steps = data.task_steps.filter((s) => s.task_id !== taskId).concat(rows.map((r) => ({ task_id: taskId, ...r })));
+  });
+  return listSteps(taskId);
+}
+
+// Materias, fotos y cuestionarios necesitan cuenta (viven en el servidor)
+const NEEDS_ACCOUNT = () => {
+  throw new HttpError(403, 'Esta función necesita una cuenta. Inicia sesión o crea una cuenta para usarla');
+};
 
 // ---------- Preferencias y perfil ----------
 const preferencesOf = (p) => ({ task_view: p.task_view ?? 'list', difficulty_order: p.difficulty_order ?? 'desc' });
@@ -285,7 +350,13 @@ const ROUTES = [
   ['PUT', /^\/tasks\/([^/]+)\/notes$/, ({ params, body }) => saveNote(params[0], body)],
   ['GET', /^\/tasks\/([^/]+)\/cards$/, ({ params }) => listCards(params[0])],
   ['POST', /^\/tasks\/([^/]+)\/cards$/, ({ params, body }) => createCard(params[0], body)],
+  ['GET', /^\/tasks\/([^/]+)\/steps$/, ({ params }) => listSteps(params[0])],
+  ['PUT', /^\/tasks\/([^/]+)\/steps$/, ({ params, body }) => saveSteps(params[0], body)],
+  ['GET', /^\/cards\/due$/, () => dueCards()],
+  ['POST', /^\/cards\/([^/]+)\/review$/, ({ params, body }) => reviewCard(params[0], body)],
   ['DELETE', /^\/cards\/([^/]+)$/, ({ params }) => deleteCard(params[0])],
+  // Con cuenta
+  ...['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((verb) => [verb, /^\/(subjects|photos|quizzes)(\/.*)?$/, NEEDS_ACCOUNT]),
 ];
 
 const copy = (value) => (value === undefined || value === null ? null : JSON.parse(JSON.stringify(value)));

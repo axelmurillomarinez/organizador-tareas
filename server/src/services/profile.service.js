@@ -21,11 +21,12 @@ const LETTERS = 'A-Za-z0-9\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u00FF\\u0100-\
 const NICKNAME_CHARS = new RegExp(`^[${LETTERS} _.-]+$`);
 const HAS_LETTER_OR_DIGIT = new RegExp(`[${LETTERS}]`);
 const LOOKS_LIKE_DOMAIN = /\.[A-Za-z]{2}/;
-const FIELDS = 'nickname, avatar';
+const FIELDS = 'nickname, avatar, photo_id';
 const NICKNAME_NOT_ALLOWED = 'Ese apodo no está permitido. Prueba con otro.';
 
 function withDefaults(row) {
-  return { nickname: row?.nickname ?? null, avatar: row?.avatar ?? DEFAULT_AVATAR };
+  // photo: id de tu foto de perfil (fase 12) o null; los bytes se piden en GET /api/photos/:id/file
+  return { nickname: row?.nickname ?? null, avatar: row?.avatar ?? DEFAULT_AVATAR, photo: row?.photo_id ?? null };
 }
 
 // Devuelve el apodo limpio (o null si lo dejó vacío) o lanza un 400 con un mensaje para la persona.

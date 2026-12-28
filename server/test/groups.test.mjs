@@ -25,7 +25,7 @@ export function Router() {
   return router;
 }
 export default function express() {}
-express.json = () => () => {}; express.static = () => () => {};
+express.raw = () => () => {}; express.json = () => () => {}; express.static = () => () => {};
 `);
 writeFileSync(`${TMP}/node_modules/dotenv/config.js`, '');
 writeFileSync(`${TMP}/node_modules/cors/index.js`, 'export default () => () => {};');
@@ -125,7 +125,7 @@ const GROUP = '7e8f9a0b-2c3d-4e5f-9a0b-1c2d3e4f5a6b';
 
 // ---------------------------------------------------------------- reportes
 {
-  ok('reportes: 5 motivos', JSON.stringify(svc.REPORT_REASONS) === JSON.stringify(['offensive_nickname', 'harassment', 'spam', 'impersonation', 'other']));
+  ok('reportes: 6 motivos (fase 12 suma foto inapropiada)', JSON.stringify(svc.REPORT_REASONS) === JSON.stringify(['offensive_nickname', 'harassment', 'spam', 'impersonation', 'inappropriate_photo', 'other']));
   for (const reason of svc.REPORT_REASONS) {
     const db = mockDb({ report_friend: data({ ok: true }) });
     const r = await svc.reportFriend(db, ID, { reason });
@@ -453,9 +453,9 @@ const TASK_ID = '9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
   const need = [['POST', '/invite'], ['DELETE', '/invite'], ['POST', '/invite/preview'], ['POST', '/invite/accept'], ['POST', '/friendships/:id/report']];
   for (const [m, p] of need) ok(`ruta online ${m} ${p}`, Boolean(find(onlineRouter, m, p)));
   ok('ninguna ruta de invitación lleva el token en la URL', !onlineRouter.routes.some((r) => /token/i.test(r.path ?? '')));
-  const gneed = [['GET', '/'], ['POST', '/'], ['GET', '/teacher'], ['POST', '/teacher'], ['POST', '/classes'], ['PUT', '/:id/syllabus'], ['GET', '/:id/tasks'], ['POST', '/:id/tasks'], ['GET', '/:id/progress'], ['DELETE', '/tasks/:taskId'], ['POST', '/tasks/:taskId/add'], ['POST', '/join'], ['GET', '/:id/members'], ['POST', '/:id/leave'], ['POST', '/:id/code'], ['POST', '/members/:memberId/expel'], ['POST', '/members/:memberId/block'], ['POST', '/members/:memberId/report']];
+  const gneed = [['GET', '/'], ['POST', '/'], ['GET', '/teacher'], ['POST', '/teacher'], ['POST', '/classes'], ['PUT', '/:id/syllabus'], ['GET', '/:id/tasks'], ['POST', '/:id/tasks'], ['GET', '/:id/progress'], ['DELETE', '/tasks/:taskId'], ['POST', '/tasks/:taskId/add'], ['POST', '/join'], ['GET', '/:id/members'], ['POST', '/:id/leave'], ['POST', '/:id/code'], ['POST', '/members/:memberId/expel'], ['POST', '/members/:memberId/block'], ['POST', '/members/:memberId/report'], ['GET', '/:id/quiz-results'], ['PATCH', '/:id'], ['DELETE', '/:id']];
   for (const [m, p] of gneed) ok(`ruta grupos ${m} ${p}`, Boolean(find(groupsRouter, m, p)));
-  ok('grupos: no hay rutas PATCH, el único PUT es el temario y el único DELETE es el de una tarea de clase (solo las acordadas)', groupsRouter.routes.length === gneed.length && !groupsRouter.routes.some((r) => r.method === 'PATCH') && groupsRouter.routes.filter((r) => r.method === 'PUT').length === 1 && groupsRouter.routes.filter((r) => r.method === 'DELETE').length === 1, String(groupsRouter.routes.length));
+  ok('grupos: solo las rutas acordadas (fase 12 suma renombrar, borrar y calificaciones; el único PUT es el temario)', groupsRouter.routes.length === gneed.length && groupsRouter.routes.filter((r) => r.method === 'PATCH').length === 1 && groupsRouter.routes.filter((r) => r.method === 'PUT').length === 1 && groupsRouter.routes.filter((r) => r.method === 'DELETE').length === 2, String(groupsRouter.routes.length));
   ok('ninguna ruta de grupos lleva el código en la URL', !groupsRouter.routes.some((r) => /code$/.test(r.path) && r.method === 'GET'));
   const use = indexRouter.routes.filter((r) => r.method === 'USE');
   const iAuth = use.findIndex((r) => r.args[0] === requireAuth);

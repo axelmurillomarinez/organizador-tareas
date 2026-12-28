@@ -9,12 +9,14 @@ import { stopFocus } from '../focus.js';
 import { CONFIRM_WORD } from '../privacyNotice.js';
 import { askDeleteAccount, openNoticeDialog } from '../onlineDialogs.js';
 import { askTeacherCode } from '../socialDialogs.js';
+import { photoUrl, forgetPhoto, uploadPhoto } from '../photos.js';
 
 // Pantalla de perfil: avatar y apodo. Se guarda con el botón «Guardar» (no hay guardado automático).
 // Aquí nunca se usa el correo ni display_name: el único nombre de la persona es su apodo.
 export async function buildProfile() {
   let saved = await api.get('/profile'); // { nickname, avatar } (si falla, main.js ofrece «Reintentar»)
   let avatar = saved.avatar;
+  let photoId = saved.photo ?? null; // foto de perfil (se sube y se quita aparte, no con «Guardar»)
   let saving = false;
 
   // ---------- Vista previa ----------
@@ -22,9 +24,21 @@ export async function buildProfile() {
   const previewName = h('p', { class: 'profile-preview-name' });
   const previewHint = h('p', { class: 'muted small' });
 
+  // Con foto de perfil se ve la foto; si no, el dibujo elegido
+  function paintPreviewAvatar() {
+    previewAvatar.textContent = avatarEmoji(avatar);
+    if (!photoId) return;
+    const shownId = photoId;
+    photoUrl(shownId)
+      .then((url) => {
+        if (photoId === shownId) previewAvatar.replaceChildren(h('img', { class: 'avatar-img', src: url, alt: '' }));
+      })
+      .catch(() => {});
+  }
+
   function renderPreview() {
     const nickname = input.value.trim();
-    previewAvatar.textContent = avatarEmoji(avatar);
+    paintPreviewAvatar();
     previewName.textContent = nickname || 'Sin apodo';
     previewName.classList.toggle('muted', !nickname);
     previewHint.textContent = avatarLabel(avatar);
@@ -160,6 +174,61 @@ export async function buildProfile() {
         h('button', { type: 'button', class: 'btn btn-danger btn-block', onclick: onDeleteAccount }, 'Borrar mi cuenta y mis datos'),
       );
 
+  // ---------- Foto de perfil (solo con cuenta) ----------
+  // La foto se reduce en el navegador (photos.js) y la sube el servidor. La ven tus amigos y tus compañeros de clase o
+  // grupo si tienes el modo online activo y aceptaste el aviso de privacidad vigente; los demás ven tu avatar.
+  const photoStatus = h('p', { class: 'muted small', role: 'status' });
+  const photoInput = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'profile-photo-input', onchange: onPhoto });
+  const removePhoto = h('button', { type: 'button', class: 'btn btn-ghost', onclick: onRemovePhoto }, 'Quitar foto');
+  const photoLabel = h('label', { class: 'btn btn-ghost', for: 'profile-photo-input' }, '');
+  function paintPhotoButtons() {
+    photoLabel.textContent = photoId ? 'Cambiar foto' : 'Subir foto';
+    removePhoto.hidden = !photoId;
+  }
+  async function onPhoto() {
+    const file = photoInput.files[0];
+    photoInput.value = '';
+    if (!file) return;
+    photoStatus.textContent = 'Reduciendo y subiendo la foto…';
+    try {
+      const old = photoId;
+      const uploaded = await uploadPhoto(file, 'kind=profile');
+      if (old) forgetPhoto(old);
+      photoId = uploaded.id;
+      photoStatus.textContent = '';
+      toast('Foto de perfil guardada', 'success');
+    } catch (err) {
+      photoStatus.textContent = '';
+      toast(userMessage(err), 'error');
+    }
+    paintPhotoButtons();
+    renderPreview();
+  }
+  async function onRemovePhoto() {
+    if (!photoId || !confirm('¿Quitar tu foto de perfil? Volverán a verte con tu avatar.')) return;
+    try {
+      await api.delete(`/photos/${photoId}`);
+      forgetPhoto(photoId);
+      photoId = null;
+      toast('Foto quitada', 'success');
+    } catch (err) {
+      toast(userMessage(err), 'error');
+    }
+    paintPhotoButtons();
+    renderPreview();
+  }
+  paintPhotoButtons();
+  const photoBox = LOCAL_MODE
+    ? null
+    : h(
+        'section',
+        { class: 'card stack' },
+        h('h2', {}, 'Foto de perfil'),
+        h('p', { class: 'muted small' }, 'Opcional. La ven tus amigos y tus compañeros de clase o grupo (con el modo online activo); los demás ven tu avatar. Usa una foto tuya en la que te sientas cómodo y no subas fotos de otras personas. Se reduce en tu dispositivo y no guarda ubicación ni datos de la cámara.'),
+        h('div', { class: 'row' }, photoLabel, photoInput, removePhoto),
+        photoStatus,
+      );
+
   // ---------- Cuenta de maestro (solo con cuenta) ----------
   // Un código de maestro de un solo uso (lo genera quien administra la app) activa la cuenta para crear clases.
   // Si no se puede saber (error de red o servidor sin la fase 11A), la tarjeta no sale.
@@ -212,6 +281,7 @@ export async function buildProfile() {
     h('header', { class: 'topbar' }, h('a', { class: 'back', href: '#/' }, '← Mis tareas'), nav.el),
     h('h1', {}, 'Tu perfil'),
     form,
+    photoBox,
     isTeacher === null ? null : teacherBox,
     privacy,
   );

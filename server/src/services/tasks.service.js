@@ -1,10 +1,11 @@
 import { HttpError, unwrap } from '../utils/errors.js';
 
 const FIELDS =
-  'id, title, description, due_date, start_at, end_at, status, technique_id, difficulty, completed_at, verified_at, created_at';
+  'id, title, description, due_date, start_at, end_at, status, technique_id, difficulty, completed_at, verified_at, created_at, subject_id';
 const STATUSES = ['pending', 'in_progress', 'completed'];
 const DESCRIPTION_MAX = 2000; // el mismo tope que la base de datos (topes por cuenta)
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Fecha y hora con zona horaria explícita (Z o ±hh:mm), p. ej. 2026-12-01T18:00:00-06:00
 const DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -87,6 +88,14 @@ function parseInput(body, { partial }) {
       throw new HttpError(400, 'difficulty debe ser un número entero del 1 al 5 o null');
     }
     out.difficulty = d;
+  }
+
+  // Materia de la persona (fase 12) o null para quitarla. Que sea suya lo vigila la base de datos.
+  if ('subject_id' in body) {
+    if (body.subject_id !== null && !(typeof body.subject_id === 'string' && UUID_RE.test(body.subject_id))) {
+      throw new HttpError(400, 'subject_id debe ser un identificador de materia o null');
+    }
+    out.subject_id = body.subject_id;
   }
 
   if (partial && Object.keys(out).length === 0) {

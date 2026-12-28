@@ -24,7 +24,7 @@ export function Router() {
   return router;
 }
 export default function express() {}
-express.json = () => () => {}; express.static = () => () => {};
+express.raw = () => () => {}; express.json = () => () => {}; express.static = () => () => {};
 `);
 writeFileSync(`${TMP}/node_modules/dotenv/config.js`, '');
 writeFileSync(`${TMP}/node_modules/cors/index.js`, 'export default () => () => {};');
@@ -68,12 +68,12 @@ for (const bad of [undefined, {}, { confirm: 'BORRAR' }, { confirm: 'BORRAR', pa
 {
   const db = mockDb({ delete_my_account: data({ ok: true }) });
   const r = await online.deleteAccount(db, { confirm: 'BORRAR', password: PW, user_id: 'otra', email: 'x@y.z', p_password: 'otra-clave', id: 'x' });
-  ok('llama a delete_my_account con SOLO p_password (nada que apunte a otra persona)', JSON.stringify(db.calls) === JSON.stringify([['delete_my_account', { p_password: PW }]]) && JSON.stringify(r) === '{"ok":true}', JSON.stringify(db.calls));
+  ok('llama a delete_my_account con SOLO p_password (nada que apunte a otra persona)', JSON.stringify(db.calls) === JSON.stringify([['my_photo_paths', {}], ['delete_my_account', { p_password: PW }]]) && JSON.stringify(r) === '{"ok":true}', JSON.stringify(db.calls));
   ok('la respuesta no devuelve la contraseña', !JSON.stringify(r).includes(PW));
   const odd = ' con espacios y ñ 😀 ';
   const db2 = mockDb({ delete_my_account: data({ ok: true }) });
   await online.deleteAccount(db2, { confirm: 'BORRAR', password: odd });
-  ok('la contraseña viaja tal cual (sin recortar ni cambiar)', db2.calls[0][1].p_password === odd, JSON.stringify(db2.calls));
+  ok('la contraseña viaja tal cual (sin recortar ni cambiar)', db2.calls.at(-1)[1].p_password === odd, JSON.stringify(db2.calls));
 }
 {
   const wrong = await outcome(() => online.deleteAccount(mockDb({ delete_my_account: data({ ok: false, reason: 'wrong_password' }) }), { confirm: 'BORRAR', password: PW }));

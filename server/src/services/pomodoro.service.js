@@ -3,6 +3,8 @@ import { requireTechnique } from './tasks.service.js';
 
 const FIELDS = 'id, task_id, kind, duration_min, started_at, finished_at';
 const KINDS = ['focus', 'break'];
+// Los mini-bloques (fase 12) guardan sus sesiones igual que el Pomodoro, con otras duraciones.
+const CODES = ['pomodoro', 'mini_blocks'];
 
 function parseDate(value, field) {
   if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
@@ -12,7 +14,7 @@ function parseDate(value, field) {
 }
 
 export async function listSessions(db, taskId) {
-  await requireTechnique(db, taskId, ['pomodoro']);
+  await requireTechnique(db, taskId, CODES);
   return unwrap(
     await db
       .from('pomodoro_sessions')
@@ -23,7 +25,7 @@ export async function listSessions(db, taskId) {
 }
 
 export async function createSession(db, userId, taskId, body = {}) {
-  await requireTechnique(db, taskId, ['pomodoro']);
+  await requireTechnique(db, taskId, CODES);
 
   if (!KINDS.includes(body.kind)) {
     throw new HttpError(400, `kind debe ser uno de: ${KINDS.join(', ')}`);

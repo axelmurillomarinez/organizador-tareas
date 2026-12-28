@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { getTechniques } from '../techniques.js';
+import { getTechniques, techniqueOptions } from '../techniques.js';
 import {
   h,
   toast,
@@ -14,6 +14,9 @@ import {
 import { pomodoroTool } from '../tools/pomodoro.js';
 import { notesTool } from '../tools/notes.js';
 import { cardsTool } from '../tools/cards.js';
+import { leitnerTool } from '../tools/leitner.js';
+import { buildFocusAids } from '../focusAids.js';
+import { loadSubjects, subjectOptions } from '../subjectSelect.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
 import { askVerification } from '../verifyDialog.js';
 import { createNavMenu } from '../nav.js';
@@ -25,6 +28,11 @@ const TOOLS = {
   cornell: notesTool,
   feynman: notesTool,
   active_recall: cardsTool,
+  leitner: leitnerTool,
+  sq3r: notesTool,
+  mind_map: notesTool,
+  blurting: notesTool,
+  mini_blocks: pomodoroTool,
 };
 
 const AUTOSAVE_MS = 800; // espera después de dejar de escribir
@@ -41,7 +49,7 @@ const isRetryable = (error) => error.status == null || error.status >= 500 || er
 
 // Detalle de una tarea: editar datos (se guardan solos) y usar la herramienta de su técnica.
 export async function buildTask(id) {
-  const [techniques, initialTask] = await Promise.all([getTechniques(), api.get(`/tasks/${id}`)]);
+  const [techniques, initialTask, subjects] = await Promise.all([getTechniques(), api.get(`/tasks/${id}`), loadSubjects()]);
   const techById = new Map(techniques.map((t) => [t.id, t]));
 
   let task = initialTask; // lo último que confirmó el servidor
@@ -82,8 +90,7 @@ export async function buildTask(id) {
   const technique = h(
     'select',
     { onchange: onTechniqueChange },
-    h('option', { value: '' }, 'Sin técnica'),
-    ...techniques.map((t) => h('option', { value: t.id }, t.name)),
+    ...techniqueOptions(techniques),
   );
   // Botón que abre el panel con la guía de la técnica elegida (desactivado con «Sin técnica»)
   const guideButton = h(
@@ -104,6 +111,9 @@ export async function buildTask(id) {
     h('option', { value: '' }, 'Sin dificultad'),
     ...DIFFICULTY_LEVELS.map((level) => h('option', { value: level }, difficultyLabel(level))),
   );
+  // Materia (fase 12): solo con cuenta y si ya creaste alguna
+  const subject = subjects.length > 0 ? h('select', { onchange: () => flush() }, ...subjectOptions(subjects)) : null;
+  if (subject) subject.value = task.subject_id ?? '';
   status.value = task.status;
   technique.value = String(task.technique_id ?? '');
   syncGuideButton();
@@ -156,6 +166,11 @@ export async function buildTask(id) {
 
     const newDifficulty = difficulty.value ? Number(difficulty.value) : null;
     if (newDifficulty !== (task.difficulty ?? null)) changes.difficulty = newDifficulty;
+
+    if (subject) {
+      const newSubject = subject.value || null;
+      if (newSubject !== (task.subject_id ?? null)) changes.subject_id = newSubject;
+    }
 
     return { changes, invalid };
   }
@@ -377,6 +392,8 @@ export async function buildTask(id) {
       return saved;
     },
   });
+  // «Para concentrarme mejor»: pasos pequeños, modo «solo esto» y recompensa por bloque (js/focusAids.js)
+  const aids = buildFocusAids(id, { onSolo: (on) => el.classList.toggle('solo-mode', on) });
   const el = h(
     'div',
     { class: 'view' },
@@ -384,7 +401,7 @@ export async function buildTask(id) {
     h(
       'form',
       {
-        class: 'card stack',
+        class: 'card stack task-form',
         onsubmit: (event) => {
           event.preventDefault();
           flush();
@@ -402,11 +419,14 @@ export async function buildTask(id) {
       schedule.el,
       h('div', {}, h('label', { class: 'field' }, h('span', {}, 'Técnica de estudio'), technique), guideButton),
       h('label', { class: 'field' }, h('span', {}, 'Dificultad'), difficulty),
+      subject && h('label', { class: 'field' }, h('span', {}, 'Materia'), subject),
       verifyEl,
       actionsEl,
     ),
     toolEl,
+    aids.el,
   );
+  aids.start();
 
   renderActions();
   drawTool();
@@ -421,6 +441,7 @@ export async function buildTask(id) {
       window.removeEventListener('pagehide', flushOnPageHide);
       flush(); // lo que haya quedado pendiente no se pierde al salir
       toolCleanup?.();
+      aids.destroy();
       closeGuidePanel();
     },
   };

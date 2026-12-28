@@ -111,6 +111,13 @@ export function parseTaskInput(body, { partial }) {
     }
     out.difficulty = d;
   }
+  // Materia (solo con cuenta): aquí se valida igual que en el servidor, pero sin cuenta no existe ninguna materia
+  if ('subject_id' in body) {
+    if (body.subject_id !== null && !isUuid(body.subject_id)) {
+      throw new HttpError(400, 'subject_id debe ser un identificador de materia o null');
+    }
+    out.subject_id = body.subject_id;
+  }
 
   if (partial && Object.keys(out).length === 0) {
     throw new HttpError(400, 'No se envió ningún campo para actualizar');
@@ -127,6 +134,7 @@ export function taskRowProblem(row) {
   if (start && end && Date.parse(start) >= Date.parse(end)) return 'Datos inválidos';
   if (end && !due) return 'Datos inválidos'; // «Hasta» necesita fecha límite
   if (row.technique_id != null && !TECHNIQUES.some((t) => t.id === row.technique_id)) return 'Referencia inválida';
+  if (row.subject_id != null) return 'Referencia inválida'; // sin cuenta no hay materias
   if (row.verified_at != null && row.status !== 'completed') return 'Datos inválidos'; // solo una completada puede estar verificada
   return null;
 }
@@ -151,11 +159,13 @@ export function nextVerifiedAt(oldRow, status, verified, now) {
 // Copia de server/src/services/verifier.service.js: si cambias una regla allá, cámbiala aquí también.
 export const MIN_FOCUS_BLOCKS = 1; // Pomodoro: bloques de enfoque guardados
 export const MIN_CARDS = 4; // Active Recall: tarjetas
+export const MIN_BRANCHES = 4; // Mapa mental: elementos (renglones) además del tema central
 export const QUIZ_QUESTIONS = 3; // Active Recall: preguntas de la mini-prueba
 export const QUIZ_PASS = 2; // Active Recall: aciertos para aprobarla
 export const QUIZ_CLAIMS = ['passed', 'none', 'failed'];
 
 const hasText = (value) => typeof value === 'string' && value.trim().length > 0;
+const countLines = (value) => (typeof value === 'string' ? value.split('\n').filter((line) => line.trim()).length : 0);
 
 const EVIDENCE_RULES = {
   pomodoro: (evidence) => {
@@ -186,14 +196,58 @@ const EVIDENCE_RULES = {
       },
     ];
   },
+  // Fase 12
+  leitner: (evidence) => {
+    const have = evidence.reviewedCards ?? 0;
+    return [
+      { key: 'reviewed_cards', label: `Al menos ${MIN_CARDS} tarjetas repasadas (llevas ${have})`, ok: have >= MIN_CARDS },
+    ];
+  },
+  sq3r: (evidence) => [
+    { key: 'survey', label: 'Paso 1: hojear (con texto)', ok: hasText(evidence.note?.survey) },
+    { key: 'question', label: 'Paso 2: preguntas (con texto)', ok: hasText(evidence.note?.question) },
+    { key: 'read', label: 'Paso 3: leer (con texto)', ok: hasText(evidence.note?.read) },
+    { key: 'recite', label: 'Paso 4: recitar (con texto)', ok: hasText(evidence.note?.recite) },
+    { key: 'review', label: 'Paso 5: repasar (con texto)', ok: hasText(evidence.note?.review) },
+  ],
+  mind_map: (evidence) => {
+    const have = countLines(evidence.note?.branches);
+    return [
+      { key: 'center', label: 'Tema central con texto', ok: hasText(evidence.note?.center) },
+      { key: 'branches', label: `Al menos ${MIN_BRANCHES} elementos en el mapa (tienes ${have})`, ok: have >= MIN_BRANCHES },
+    ];
+  },
+  blurting: (evidence) => [
+    { key: 'recall', label: 'Lo que recuerdas, con texto', ok: hasText(evidence.note?.recall) },
+    { key: 'missing', label: 'Lo que te faltó al comparar, con texto', ok: hasText(evidence.note?.missing) },
+  ],
+  mini_blocks: (evidence) => {
+    const have = evidence.focusBlocks ?? 0;
+    return [
+      { key: 'focus_blocks', label: `Al menos ${MIN_FOCUS_BLOCKS} mini-bloque de enfoque terminado (tienes ${have})`, ok: have >= MIN_FOCUS_BLOCKS },
+    ];
+  },
 };
 
-// code: code de la técnica (o null). evidence: { focusBlocks, note, cards }.
+// Técnicas cuya evidencia es una nota y las que cuentan bloques de enfoque (igual que en el servidor).
+export const NOTE_CODES = ['cornell', 'feynman', 'sq3r', 'mind_map', 'blurting'];
+export const FOCUS_CODES = ['pomodoro', 'mini_blocks'];
+
+// code: code de la técnica (o null). evidence: { focusBlocks, note, cards, reviewedCards, steps: { total, done } }.
+// Si la tarea tiene pasos pequeños, además deben estar todos hechos.
 // Devuelve { applies, technique, ready, checks, quiz }.
 export function evaluateEvidence(code, evidence = {}) {
   const rule = code != null && Object.hasOwn(EVIDENCE_RULES, code) ? EVIDENCE_RULES[code] : null;
   if (!rule) return { applies: false, technique: code ?? null, ready: true, checks: [], quiz: null };
   const checks = rule(evidence);
+  const steps = evidence.steps ?? { total: 0, done: 0 };
+  if (steps.total > 0) {
+    checks.push({
+      key: 'steps',
+      label: `Todos los pasos pequeños hechos (${steps.done} de ${steps.total})`,
+      ok: steps.done === steps.total,
+    });
+  }
   return {
     applies: true,
     technique: code,
@@ -252,6 +306,9 @@ export function parseSessionInput(body) {
 export const NOTE_SHAPES = {
   cornell: ['cues', 'notes', 'summary'],
   feynman: ['explanation', 'gaps', 'simplified'],
+  sq3r: ['survey', 'question', 'read', 'recite', 'review'],
+  mind_map: ['center', 'branches'],
+  blurting: ['recall', 'missing'],
 };
 
 export function parseNoteContent(code, content) {
@@ -357,4 +414,32 @@ export function parseProfileInput(body) {
     throw new HttpError(400, 'No se envió ningún campo para actualizar');
   }
   return input;
+}
+
+// ---------- Pasos pequeños ----------
+// Copia de server/src/services/steps.service.js: de 3 a 7 pasos con texto (o ninguno para quitarlos).
+export const MIN_STEPS = 3;
+export const MAX_STEPS = 7;
+
+export function parseStepsInput(body = {}) {
+  const list = body.steps;
+  if (!Array.isArray(list) || (list.length !== 0 && (list.length < MIN_STEPS || list.length > MAX_STEPS))) {
+    throw new HttpError(400, `Los pasos pequeños son de ${MIN_STEPS} a ${MAX_STEPS} (o ninguno para quitarlos)`);
+  }
+  return list.map((step, i) => {
+    const text = typeof step?.text === 'string' ? step.text.trim() : '';
+    if (!text || text.length > 200) throw new HttpError(400, 'Cada paso necesita texto (máximo 200 caracteres)');
+    return { position: i + 1, text, done: step.done === true };
+  });
+}
+
+// ---------- Repaso espaciado (Leitner) ----------
+// Copia de la función review_card de db/schema.sql: si la sabías sube una caja (máximo 5), si no vuelve a la 1, y el
+// siguiente repaso es en 1, 2, 4, 8 o 16 días según la caja nueva.
+export const LEITNER_DAYS = [1, 2, 4, 8, 16];
+export const nextBox = (box, known) => (known ? Math.min(box + 1, 5) : 1);
+
+export function parseReviewInput(body = {}) {
+  if (typeof body.known !== 'boolean') throw new HttpError(400, 'known debe ser true o false');
+  return body.known;
 }
