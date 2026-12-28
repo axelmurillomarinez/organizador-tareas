@@ -131,6 +131,21 @@ export async function getClassProgress(db, groupId) {
   };
 }
 
+// Meta de la semana de un grupo o clase (fase 13): { available: false } o { available: true, people, per_person, goal,
+// done, week_start }. Solo totales: nunca nombres ni de quién es cada tarea. Se muestra con 3 participantes o más.
+export async function getWeeklyGoal(db, groupId) {
+  const result = await rpcAction(db, 'class_weekly_goal', { p_group_id: assertId(groupId) });
+  if (result.available !== true) return { available: false };
+  return {
+    available: true,
+    people: result.people,
+    per_person: result.per_person,
+    goal: result.goal,
+    done: result.done,
+    week_start: result.week_start,
+  };
+}
+
 // body: { title, description?, due_date? }. Solo el maestro de esa clase.
 export async function createClassTask(db, groupId, body = {}) {
   const { title, description = null, due_date: due = null } = body;

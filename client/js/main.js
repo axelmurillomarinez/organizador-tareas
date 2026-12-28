@@ -4,6 +4,8 @@ import { initAuth, getSession, onAuthChange, signOut, isRecovering, finishRecove
 import { buildAuth } from './views/authView.js';
 import { buildNewPassword } from './views/newPasswordView.js';
 import { buildHome } from './views/homeView.js';
+import { buildToday } from './views/todayView.js';
+import { buildWeek } from './views/weekView.js';
 import { buildTask } from './views/taskView.js';
 import { buildProfile } from './views/profileView.js';
 import { buildFriends } from './views/friendsView.js';
@@ -14,6 +16,7 @@ import { TOKEN_PATTERN, savePendingInvite, clearPendingInvite, takePendingInvite
 import { resumeFocus, clearFocus } from './focus.js';
 import { LOCAL_MODE, LOCAL_USER_ID, enterLocalMode } from './local/mode.js';
 import { applyAccessibility } from './accessibility.js';
+import { stopSpeaking } from './speech.js';
 
 applyAccessibility(); // tamaño de texto, contraste y tema de este dispositivo, antes de dibujar nada
 
@@ -72,6 +75,7 @@ function showError(error) {
 
 async function route() {
   const run = ++routeRun;
+  stopSpeaking(); // la lectura en voz alta no sigue en la pantalla siguiente
   cleanup?.();
   cleanup = null;
   if (!app.firstChild) app.replaceChildren(h('p', { class: 'muted center' }, 'Cargando…'));
@@ -109,6 +113,8 @@ async function route() {
       }
       const match = location.hash.match(/^#\/task\/([\w-]+)$/);
       if (match) view = await buildTask(match[1]);
+      else if (location.hash === '#/tasks') view = await buildHome();
+      else if (location.hash === '#/week') view = await buildWeek();
       else if (location.hash === '#/profile') view = await buildProfile();
       else if (!LOCAL_MODE && location.hash === '#/friends') view = await buildFriends('friends');
       else if (!LOCAL_MODE && location.hash === '#/friends/groups') view = await buildFriends('groups');
@@ -116,7 +122,7 @@ async function route() {
       else if (!LOCAL_MODE && location.hash === '#/subjects') view = await buildSubjects();
       else if (!LOCAL_MODE && /^#\/subjects\/[0-9a-fA-F-]{36}$/.test(location.hash)) view = await buildSubject(location.hash.slice(11).toLowerCase());
       else if (location.hash === '#/device' && LOCAL_MODE) view = await buildDevice();
-      else view = await buildHome();
+      else view = await buildToday();
     }
     // Si mientras cargaba el usuario navegó a otra pantalla, se descarta esta
     if (run !== routeRun) {

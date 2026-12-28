@@ -1844,3 +1844,81 @@ a.segment {
 .solo-mode .task-form {
   display: none;
 }
+
+/* ---------- Hoy y Mi semana (fase 13) ---------- */
+.streak-line {
+  display: block;
+  color: var(--text);
+  text-decoration: none;
+}
+.goal p {
+  margin: 0;
+}
+.week-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.week-col {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  text-align: center;
+}
+.week-bar-box {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  height: 96px;
+  background: var(--accent-soft);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.week-bar {
+  width: 100%;
+  min-height: 0;
+  background: var(--accent);
+}
+.week-min {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.week-day {
+  font-size: 0.8125rem;
+  text-transform: capitalize;
+}
+.week-col.active .week-day::after {
+  content: ' ●';
+  color: var(--accent);
+  font-size: 0.6rem;
+}
+.week-col.today .week-day {
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+/* ---------- Accesibilidad (fase 13) ---------- */
+/* «Reducir movimiento» de Accesibilidad: lo mismo que la media query de arriba, pero a petición de la persona.
+   Si cambias uno, cambia el otro. */
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] *::before,
+:root[data-motion='reduce'] *::after {
+  transition: none !important;
+  animation: none !important;
+}
+/* «Letra y espacio para leer más fácil»: más interlineado y espacio entre letras y palabras, y sin cursivas */
+:root[data-easy='on'] :is(body, input, button, select, textarea) {
+  line-height: 1.75;
+  letter-spacing: 0.04em;
+  word-spacing: 0.12em;
+}
+:root[data-easy='on'] * {
+  font-style: normal !important;
+}
+.btn-speak.speaking {
+  background: var(--accent-soft);
+}

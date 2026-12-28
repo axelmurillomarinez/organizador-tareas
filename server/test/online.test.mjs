@@ -69,31 +69,31 @@ const rpcError = (code, message = 'x') => ({ data: null, error: { code, message 
 {
   const db = mockDb({ online_state: data({ enabled: true, age_declared: 13, notice_version: 1, friend_code: 'ABCD2345' }) });
   const r = await svc.getOnlineState(db);
-  ok('estado: devuelve activo, código, edad y versión', JSON.stringify(r) === JSON.stringify({ enabled: true, friend_code: 'ABCD2345', age_declared: 13, notice_version: 1, show_in_rankings: true }), JSON.stringify(r));
+  ok('estado: devuelve activo, código, edad y versión', JSON.stringify(r) === JSON.stringify({ enabled: true, friend_code: 'ABCD2345', age_declared: 13, notice_version: 1, show_in_rankings: true, show_studying: false }), JSON.stringify(r));
   ok('estado: llama a online_state sin argumentos', JSON.stringify(db.calls) === JSON.stringify([['online_state', {}]]));
   const off = await svc.getOnlineState(mockDb({ online_state: data({ enabled: false, friend_code: 'ABCD2345' }) }));
   ok('estado apagado: nunca entrega el código', off.enabled === false && off.friend_code === null, JSON.stringify(off));
   const nothing = await svc.getOnlineState(mockDb({ online_state: data(null) }));
-  ok('estado sin fila: apagado', JSON.stringify(nothing) === JSON.stringify({ enabled: false, friend_code: null, age_declared: null, notice_version: null, show_in_rankings: true }));
+  ok('estado sin fila: apagado', JSON.stringify(nothing) === JSON.stringify({ enabled: false, friend_code: null, age_declared: null, notice_version: null, show_in_rankings: true, show_studying: false }));
   const extra = await svc.getOnlineState(mockDb({ online_state: data({ enabled: true, friend_code: 'ABCD2345', user_id: 'x', email: 'a@b.c' }) }));
   ok('estado: no deja pasar campos que no conoce', !('user_id' in extra) && !('email' in extra));
 }
 
 // ---------------------------------------------------------------- activar / apagar / código
 {
-  for (const [label, body] of [['sin cuerpo', undefined], ['vacío', {}], ['age_confirmed texto', { age_confirmed: 'true', notice_version: 6 }], ['age_confirmed false', { age_confirmed: false, notice_version: 6 }], ['age_confirmed 1', { age_confirmed: 1, notice_version: 6 }]]) {
+  for (const [label, body] of [['sin cuerpo', undefined], ['vacío', {}], ['age_confirmed texto', { age_confirmed: 'true', notice_version: 7 }], ['age_confirmed false', { age_confirmed: false, notice_version: 7 }], ['age_confirmed 1', { age_confirmed: 1, notice_version: 7 }]]) {
     const db = mockDb(); const r = await outcome(() => svc.enableOnline(db, body));
     ok(`activar ${label} → 400 sin llamar a la base`, r.status === 400 && db.calls.length === 0, JSON.stringify(r));
   }
-  for (const v of [undefined, 0, 1, 2, 3, 4, 5, '6', null, 5.5, 7]) {
+  for (const v of [undefined, 0, 1, 2, 3, 4, 5, 6, '7', null, 5.5, 8]) {
     const db = mockDb(); const r = await outcome(() => svc.enableOnline(db, { age_confirmed: true, notice_version: v }));
     ok(`activar con versión de aviso ${JSON.stringify(v)} → 400`, r.status === 400 && /aviso/.test(r.message) && db.calls.length === 0, JSON.stringify(r));
   }
   const db = mockDb({ enable_online: data({ ok: true, enabled: true, friend_code: 'ABCD2345', age_declared: 13, notice_version: 1 }) });
-  const r = await svc.enableOnline(db, { age_confirmed: true, notice_version: 6, age: 99, p_age_declared: 1 });
-  ok('activar: manda MIN_AGE y la versión del servidor, no lo que diga el cliente', JSON.stringify(db.calls) === JSON.stringify([['enable_online', { p_age_declared: 13, p_notice_version: 6 }]]), JSON.stringify(db.calls));
+  const r = await svc.enableOnline(db, { age_confirmed: true, notice_version: 7, age: 99, p_age_declared: 1 });
+  ok('activar: manda MIN_AGE y la versión del servidor, no lo que diga el cliente', JSON.stringify(db.calls) === JSON.stringify([['enable_online', { p_age_declared: 13, p_notice_version: 7 }]]), JSON.stringify(db.calls));
   ok('activar: devuelve el estado sin «ok»', r.enabled === true && r.friend_code === 'ABCD2345' && !('ok' in r));
-  const e = await outcome(() => svc.enableOnline(mockDb({ enable_online: data({ ok: false, reason: 'age_required' }) }), { age_confirmed: true, notice_version: 6 }));
+  const e = await outcome(() => svc.enableOnline(mockDb({ enable_online: data({ ok: false, reason: 'age_required' }) }), { age_confirmed: true, notice_version: 7 }));
   ok('activar: motivo age_required → 400', e.status === 400 && /13/.test(e.message), JSON.stringify(e));
   const off = await svc.disableOnline(mockDb({ disable_online: data({ ok: true, enabled: false, friend_code: 'X' }) }));
   ok('apagar: estado apagado sin código', off.enabled === false && off.friend_code === null);
@@ -214,7 +214,7 @@ async function hit(router, method, path, { params = {}, body, db, headers = {} }
 }
 {
   const exposed = onlineRouter.routes.map((r) => `${r.method} ${r.path}`).sort();
-  const expected = ['GET /ranking', 'PUT /ranking/visibility', 'DELETE /blocks/:id', 'DELETE /friendships/:id', 'DELETE /invite', 'POST /friendships/:id/report', 'POST /invite', 'POST /invite/accept', 'POST /invite/preview', 'GET /', 'GET /blocks', 'GET /friends', 'GET /requests', 'POST /code', 'POST /disable', 'POST /enable', 'POST /friendships/:id/block', 'POST /requests', 'POST /requests/:id/accept'].sort();
+  const expected = ['GET /ranking', 'PUT /ranking/visibility', 'GET /studying', 'PUT /studying', 'PUT /studying/visibility', 'DELETE /blocks/:id', 'DELETE /friendships/:id', 'DELETE /invite', 'POST /friendships/:id/report', 'POST /invite', 'POST /invite/accept', 'POST /invite/preview', 'GET /', 'GET /blocks', 'GET /friends', 'GET /requests', 'POST /code', 'POST /disable', 'POST /enable', 'POST /friendships/:id/block', 'POST /requests', 'POST /requests/:id/accept'].sort();
   ok('rutas de /api/online: exactamente las previstas', JSON.stringify(exposed) === JSON.stringify(expected), JSON.stringify(exposed));
   ok('rutas de /api/account: solo POST /delete y GET /export', JSON.stringify(accountRouter.routes.map((r) => `${r.method} ${r.path}`)) === '["POST /delete","GET /export"]');
   const used = indexRouter.routes.filter((r) => r.method === 'USE').map((r) => r.args[0]);
@@ -226,7 +226,7 @@ async function hit(router, method, path, { params = {}, body, db, headers = {} }
   let res = await hit(onlineRouter, 'GET', '/', { db });
   ok('GET /online → 200 con el estado', res.statusCode === 200 && res.body.friend_code === 'ABCD2345');
   db = mockDb({ enable_online: data({ ok: true, enabled: true, friend_code: 'ABCD2345' }) });
-  res = await hit(onlineRouter, 'POST', '/enable', { db, body: { age_confirmed: true, notice_version: 6 } });
+  res = await hit(onlineRouter, 'POST', '/enable', { db, body: { age_confirmed: true, notice_version: 7 } });
   ok('POST /online/enable → 200', res.statusCode === 200 && res.body.enabled === true);
   ok('POST /online/enable sin cuerpo → error 400 (lanzado)', await (async () => { try { await onlineRouter.routes.find((r) => r.path === '/enable').handlers[0]({ db: mockDb(), body: undefined, params: {} }, fakeRes()); return false; } catch (e) { return e.status === 400; } })());
   db = mockDb({ send_friend_request: data({ ok: true, id: ID, nickname: 'Ana', avatar: 'zorro' }) });

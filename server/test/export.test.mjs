@@ -115,7 +115,7 @@ const rangesOf = (db, table) => db.calls.filter((c) => c[0] === 'range' && c[1] 
   const db = mockDb({ tables: { tasks: makeRows(3, task) } });
   await exportMyData(db, user);
   const tables = [...new Set(db.calls.filter((c) => c[0] === 'from').map((c) => c[1]))].sort();
-  ok('solo consulta tablas propias (nada de amigos, grupos, bloqueos, invitaciones ni reportes)', JSON.stringify(tables) === JSON.stringify(['pomodoro_sessions', 'public_profiles', 'profiles', 'recall_cards', 'study_notes', 'study_techniques', 'subjects', 'task_steps', 'tasks'].sort()), JSON.stringify(tables));
+  ok('solo consulta tablas propias (nada de amigos, grupos, bloqueos, invitaciones ni reportes)', JSON.stringify(tables) === JSON.stringify(['activity_days', 'pomodoro_sessions', 'public_profiles', 'profiles', 'recall_cards', 'study_notes', 'study_techniques', 'subjects', 'task_steps', 'tasks'].sort()), JSON.stringify(tables));
   const owned = ['tasks', 'study_notes', 'recall_cards', 'pomodoro_sessions'].every((t) => queriesOf(db, t).every((q) => q.eq.some(([k, v]) => k === 'user_id' && v === U)));
   ok('cada consulta filtra por user_id (además del RLS)', owned);
   ok('el orden es fijo: fecha y luego id (para que las páginas no se mezclen)', queriesOf(db, 'tasks').every((q) => q.order.length === 2 && q.order[0][0] === 'created_at' && q.order[1][0] === 'id' && q.order.every((o) => o[1] === true)));

@@ -1,3 +1,5 @@
+import { prefersReducedMotion } from './motion.js';
+
 // Confeti de celebración: código propio con canvas, sin librerías.
 // Sale en abanico desde el centro de la pantalla, cae por gravedad y se desvanece solo.
 
@@ -17,7 +19,7 @@ let stopCurrent = null; // termina el confeti que esté en curso
 
 export function launchConfetti() {
   // Si el dispositivo pide reducir el movimiento, no hay animación (solo el aviso).
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (prefersReducedMotion()) return;
 
   stopCurrent?.();
 

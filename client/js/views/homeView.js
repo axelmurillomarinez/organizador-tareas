@@ -1,17 +1,19 @@
 import { api } from '../api.js';
 import { getTechniques, techniqueOptions } from '../techniques.js';
-import { h, toast, celebrateCompletion, formatDeadline, isOverdue, scheduleFields, buildSchedule } from '../ui.js';
+import { h, toast, celebrateCompletion, formatDeadline, isOverdue, scheduleFields, buildSchedule, downloadFile } from '../ui.js';
+import { buildIcs } from '../ics.js';
 import { openRanksDialog } from '../ranksDialog.js';
-import { askVerification } from '../verifyDialog.js';
+import { completeWithVerification } from '../completeFlow.js';
 import { createBoard, KANBAN_BOARD } from '../board.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
-import { createNavMenu } from '../nav.js';
-import { stopFocusIf } from '../focus.js';
+import { createNavMenu, rememberHome } from '../nav.js';
+import { prefersReducedMotion } from '../motion.js';
 import { DEFAULT_PROFILE } from '../avatars.js';
 import { avatarNode } from '../photos.js';
 import { loadSubjects, subjectOptions } from '../subjectSelect.js';
 import { buildReviewCard } from './homeReview.js';
-import { LOCAL_MODE, isNoticeSeen, markNoticeSeen } from '../local/mode.js';
+import { LOCAL_MODE, isNoticeSeen } from '../local/mode.js';
+import { buildLocalNotice } from './localNotice.js';
 import { buildFriendsCard } from './homeFriends.js';
 import { buildGroupsCard, buildRankingCard } from './homeSocial.js';
 
@@ -29,7 +31,7 @@ const completedText = (n) => `${n} ${n === 1 ? 'tarea completada' : 'tareas comp
 
 // El número sube contando en lo que tarda la barra (0.6 s); con «reducir movimiento» salta directo.
 function countUp(el, from, to, text) {
-  if (from === to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return; // ya trae el número final
+  if (from === to || prefersReducedMotion()) return; // ya trae el número final
   el.textContent = text(from);
   const start = performance.now();
   const tick = (now) => {
@@ -41,6 +43,7 @@ function countUp(el, from, to, text) {
 }
 
 export async function buildHome() {
+  rememberHome('#/tasks'); // desde aquí, «←» de las demás pantallas vuelve a la lista
   const [techniques, initialProgress, initialTasks, preferences, profile, subjects] = await Promise.all([
     getTechniques(),
     api.get('/progress'),
@@ -159,18 +162,12 @@ export async function buildHome() {
     const rankBefore = progress.rank_min_tasks;
     try {
       // Con técnica, primero se revisa la evidencia (verifyDialog.js); siempre se puede finalizar
-      const choice = await askVerification(task, { canOpen: true });
-      if (choice.action === 'open') {
-        location.hash = `#/task/${task.id}`;
-        return;
-      }
-      if (choice.action === 'cancel') {
+      const next = await completeWithVerification(task);
+      if (!next) {
         renderList();
         return;
       }
-      const result = await api.post(`/tasks/${task.id}/complete`, choice.body);
-      progress = result.progress;
-      stopFocusIf(task.id);
+      progress = next;
       await loadTasks();
       renderProgress();
       friendsCard?.refresh();
@@ -418,31 +415,15 @@ export async function buildHome() {
     addButton,
   );
 
-  // ---------- Aviso de la primera vez (solo sin cuenta) ----------
-  // Se queda en la pantalla de inicio hasta que la persona lo cierra.
-  function buildLocalNotice() {
-    const dismiss = () => {
-      markNoticeSeen();
-      notice.remove();
-    };
-    const notice = h(
-      'section',
-      { class: 'card stack', 'aria-label': 'Aviso sobre tus datos' },
-      h('h2', {}, 'Tus datos están solo en este dispositivo'),
-      h(
-        'p',
-        {},
-        'Sin cuenta, tus tareas se guardan en este navegador y funcionan sin internet. Si borras los datos del navegador o cambias de teléfono, se pierden. Descarga una copia de seguridad de vez en cuando.',
-      ),
-      h(
-        'div',
-        { class: 'row' },
-        h('button', { type: 'button', class: 'btn btn-primary', onclick: dismiss }, 'Entendido'),
-        h('a', { class: 'btn btn-ghost', href: '#/device', onclick: markNoticeSeen }, 'Datos del dispositivo'),
-      ),
-    );
-    return notice;
+  // ---------- Calendario (.ics) de todas las tareas pendientes con fecha ----------
+  // shortcut: es una copia de hoy; si cambias una tarea, hay que bajar el archivo otra vez (no se actualiza solo).
+  function onIcs() {
+    const { text, count } = buildIcs(tasks.filter((t) => t.status !== 'completed'));
+    if (count === 0) return toast('No tienes tareas pendientes con fecha límite', 'error');
+    downloadFile(text, 'mis-tareas.ics', 'text/calendar');
+    toast(`Listo: ${count} ${count === 1 ? 'tarea' : 'tareas'} en el archivo. Ábrelo para agregarlas a tu calendario`, 'success');
   }
+  const icsButton = h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: onIcs }, 'Pasar mis pendientes al calendario (.ics)');
 
   // ---------- Armado de la pantalla ----------
   const nav = createNavMenu();
@@ -465,6 +446,7 @@ export async function buildHome() {
     form,
     viewBarEl,
     listEl,
+    icsButton,
   );
 
   renderProgress();

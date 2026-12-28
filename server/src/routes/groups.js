@@ -8,6 +8,7 @@ import {
   setSyllabus,
   listClassTasks,
   getClassProgress,
+  getWeeklyGoal,
   renameGroup,
   deleteGroup,
   createClassTask,
@@ -59,6 +60,11 @@ router.get('/:id/tasks', async (req, res) => {
 // Progreso de los alumnos (fase 11C): solo el maestro de la clase.
 router.get('/:id/progress', async (req, res) => {
   res.json(await getClassProgress(req.db, req.params.id));
+});
+
+// Meta de la semana (fase 13): cualquier miembro, solo totales.
+router.get('/:id/goal', async (req, res) => {
+  res.json(await getWeeklyGoal(req.db, req.params.id));
 });
 
 // Calificaciones de los cuestionarios de la clase (fase 12): solo el maestro de la clase.

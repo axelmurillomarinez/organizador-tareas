@@ -4,7 +4,7 @@ import { openDialog } from './onlineDialogs.js';
 // Accesibilidad y apariencia (menú Configuración, fases 3 y 4 del rediseño): tamaño de texto, alto contraste, tema
 // claro, oscuro o automático, y el estilo visual (Clásico, Pop, Neón o Pastel). Se guarda en ESTE dispositivo
 // (localStorage, no en la base de datos), así que también sirve sin cuenta, y cada cambio se aplica al momento.
-// Se aplica con atributos en <html> (data-text, data-contrast, data-theme, data-style) que lee client/css/styles.css.
+// Se aplica con atributos en <html> (data-text, data-contrast, data-theme, data-style, data-motion, data-easy) que lee client/css/styles.css.
 
 const KEY = 'organizador:a11y';
 const TEXT_SIZES = [
@@ -36,9 +36,11 @@ export function loadAccessibility() {
       contrast: saved.contrast === true,
       theme: THEMES.some(([value]) => value === saved.theme) ? saved.theme : 'auto',
       style: STYLES.some(([value]) => value === saved.style) ? saved.style : 'classic',
+      reduceMotion: saved.reduceMotion === true,
+      easyRead: saved.easyRead === true,
     };
   } catch {
-    return { text: 'normal', contrast: false, theme: 'auto', style: 'classic' };
+    return { text: 'normal', contrast: false, theme: 'auto', style: 'classic', reduceMotion: false, easyRead: false };
   }
 }
 
@@ -48,6 +50,8 @@ export function applyAccessibility(settings = loadAccessibility()) {
   root.dataset.contrast = settings.contrast ? 'high' : 'normal';
   root.dataset.theme = settings.theme;
   root.dataset.style = settings.style;
+  root.dataset.motion = settings.reduceMotion ? 'reduce' : 'auto';
+  root.dataset.easy = settings.easyRead ? 'on' : 'off';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', BAR_COLORS[settings.style]);
 }
 
@@ -111,6 +115,18 @@ export function openAccessibility() {
       h('span', {}, 'Alto contraste'),
     ),
     group('Tema', 'a11y-theme', THEMES, settings.theme, (theme) => change({ theme })),
+    h(
+      'label',
+      { class: 'check-row' },
+      h('input', { type: 'checkbox', checked: settings.reduceMotion, onchange: (event) => change({ reduceMotion: event.currentTarget.checked }) }),
+      h('span', {}, 'Reducir movimiento (sin animaciones ni confeti)'),
+    ),
+    h(
+      'label',
+      { class: 'check-row' },
+      h('input', { type: 'checkbox', checked: settings.easyRead, onchange: (event) => change({ easyRead: event.currentTarget.checked }) }),
+      h('span', {}, 'Letra y espacio para leer más fácil'),
+    ),
     h('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: () => close() }, 'Listo'),
   ]);
 }

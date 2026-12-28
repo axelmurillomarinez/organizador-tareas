@@ -192,12 +192,14 @@ export function isOverdue(task, now = new Date()) {
 // Fecha de hoy (AAAA-MM-DD) en la zona horaria del dispositivo, para el nombre de los archivos que se descargan
 export const todayStamp = () => dateValue(new Date());
 
-// Descarga un texto JSON como archivo (copia del modo sin cuenta y «Descargar mis datos»)
-export function downloadJson(text, filename) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+// Descarga un texto como archivo (copia del modo sin cuenta, «Descargar mis datos» y el calendario .ics)
+export function downloadFile(text, filename, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const link = h('a', { href: url, download: filename });
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export const downloadJson = (text, filename) => downloadFile(text, filename, 'application/json');

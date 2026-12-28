@@ -8,6 +8,9 @@ import { api } from './api.js';
 import { h, toast } from './ui.js';
 import { launchConfetti } from './confetti.js';
 import { openDialog } from './onlineDialogs.js';
+import { speakButton } from './speech.js';
+import { openImport } from './importDialog.js';
+import { parseQuestions } from './importText.js';
 
 export const TITLE_MAX = 80;
 export const PROMPT_MAX = 500;
@@ -75,7 +78,7 @@ export async function openQuizPlayer(summary) {
         } else {
           input = h('textarea', { rows: 3, maxlength: PROMPT_MAX, 'aria-label': 'Tu respuesta', placeholder: 'Escribe tu respuesta (no se califica: la comparas después)' });
         }
-        return h('li', { class: 'quiz-question stack' }, h('p', { class: 'recall-q' }, `${index + 1}. ${q.prompt}`), input);
+        return h('li', { class: 'quiz-question stack' }, h('p', { class: 'recall-q' }, `${index + 1}. ${q.prompt}`), speakButton(() => q.prompt), input);
       }
 
       const submit = h('button', { type: 'submit', class: 'btn btn-primary btn-block' }, 'Enviar respuestas');
@@ -304,6 +307,28 @@ export async function openQuizEditor({ params = {}, summary = null }) {
         }
       };
 
+      // Pegar preguntas de una hoja o de tus notas: se agregan al final (hasta el tope de preguntas)
+      async function importQuestions() {
+        const found = await openImport({
+          title: 'Pegar preguntas',
+          help: 'Una pregunta por línea. Con «;» entre las partes (o pega renglones de Excel o Google Sheets).',
+          example: 'Capital de Francia; París\nCuánto es 2+2; 3 | 4 | 5; 2\nEl sol es una estrella; verdadero',
+          placeholder: 'pregunta; respuesta',
+          parse: (text) => {
+            const { questions: parsed, errors } = parseQuestions(text);
+            return { items: parsed, errors };
+          },
+          noun: ['pregunta', 'preguntas'],
+        });
+        if (!found) return;
+        const room = MAX_QUESTIONS - questions.length;
+        for (const q of found.slice(0, Math.max(room, 0))) {
+          questions.push({ kind: q.kind, prompt: q.prompt, options: q.kind === 'choice' ? q.options : ['', ''], answer: q.kind === 'short' ? q.answer.join('\n') : q.answer });
+        }
+        if (found.length > room) toast(`Solo cabían ${Math.max(room, 0)} (el máximo es ${MAX_QUESTIONS}).`, 'error');
+        draw();
+      }
+
       draw();
       return [
         h('label', { class: 'field' }, h('span', {}, 'Título'), titleInput),
@@ -314,6 +339,7 @@ export async function openQuizEditor({ params = {}, summary = null }) {
           { class: 'row' },
           kindSelect,
           h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => (questions.push(newQuestion(kindSelect.value)), draw()) }, 'Agregar pregunta'),
+          h('button', { type: 'button', class: 'btn btn-ghost', onclick: importQuestions }, 'Pegar preguntas'),
         ),
         error,
         save,

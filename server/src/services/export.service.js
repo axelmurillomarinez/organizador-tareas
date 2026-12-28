@@ -20,11 +20,12 @@ const NOTE_FIELDS = 'id, task_id, technique_id, content, updated_at';
 const CARD_FIELDS = 'id, task_id, question, answer, created_at, box, next_review, last_reviewed_at';
 const SUBJECT_FIELDS = 'id, name, created_at';
 const STEP_FIELDS = 'id, task_id, position, text, done, created_at';
+const DAY_FIELDS = 'day';
 const SESSION_FIELDS = 'id, task_id, kind, duration_min, started_at, finished_at';
 
 // Lee todas las filas de la persona en una tabla. Orden fijo (fecha e id) para que entre páginas
 // ninguna fila se repita ni se salte. El filtro por user_id se suma al RLS por si éste fallara.
-async function readAll(db, table, fields, userId, orderBy) {
+async function readAll(db, table, fields, userId, orderBy, tieBreak = 'id') {
   const rows = [];
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const from = page * PAGE_SIZE;
@@ -34,7 +35,7 @@ async function readAll(db, table, fields, userId, orderBy) {
         .select(fields)
         .eq('user_id', userId)
         .order(orderBy, { ascending: true })
-        .order('id', { ascending: true })
+        .order(tieBreak, { ascending: true })
         .range(from, from + PAGE_SIZE - 1),
     );
     rows.push(...chunk);
@@ -64,7 +65,7 @@ async function exportQuizzes(db) {
 }
 
 export async function exportMyData(db, user) {
-  const [profile, preferences, online, techniques, tasks, notes, cards, sessions, subjects, steps, quizzes] = await Promise.all([
+  const [profile, preferences, online, techniques, tasks, notes, cards, sessions, subjects, steps, quizzes, studyDays] = await Promise.all([
     getProfile(db, user.id),
     getPreferences(db, user.id),
     getOnlineState(db),
@@ -76,6 +77,7 @@ export async function exportMyData(db, user) {
     readAll(db, 'subjects', SUBJECT_FIELDS, user.id, 'created_at'),
     readAll(db, 'task_steps', STEP_FIELDS, user.id, 'created_at'),
     exportQuizzes(db),
+    readAll(db, 'activity_days', DAY_FIELDS, user.id, 'day', 'day'),
   ]);
   // Se muestra el código de la técnica (pomodoro, cornell…) y no el número interno
   const code = new Map(techniques.map((t) => [t.id, t.code]));
@@ -93,6 +95,7 @@ export async function exportMyData(db, user) {
       age_declared: online.age_declared,
       notice_version: online.notice_version,
       show_in_rankings: online.show_in_rankings,
+      show_studying: online.show_studying,
     },
     tasks: tasks.map(withTechnique),
     study_notes: notes.map(withTechnique),
@@ -101,6 +104,7 @@ export async function exportMyData(db, user) {
     subjects,
     task_steps: steps,
     quizzes,
+    study_days: studyDays.map((row) => row.day),
     not_included:
       'Amigos, solicitudes, grupos, bloqueos, invitaciones y reportes: son datos de otras personas y no se incluyen. Tampoco van las fotos que subiste (apuntes, temarios y perfil) ni los cuestionarios que contestaste de una clase.',
   };

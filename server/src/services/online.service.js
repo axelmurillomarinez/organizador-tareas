@@ -14,7 +14,7 @@ import { removeFiles } from '../utils/storage.js';
 // client/js/privacyNotice.js (hay una prueba que lo comprueba) y, en la base, enable_online exige
 // al menos MIN_AGE años.
 export const MIN_AGE = 13;
-export const NOTICE_VERSION = 6;
+export const NOTICE_VERSION = 7;
 export const CONFIRM_WORD = 'BORRAR';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,6 +41,8 @@ const REASONS = {
   not_found: [404, 'No se encontró: puede que ya haya cambiado. Actualiza la pantalla'],
   // Ranking
   bad_value: [400, 'Indica si quieres aparecer o no en el ranking'],
+  // «Estudiando ahora» (fase 13)
+  bad_minutes: [400, 'Los minutos deben ser un número entero de 0 a 60'],
   // Invitaciones por enlace
   bad_token: [404, 'Este enlace no es válido. Pídele a tu amigo que te mande uno nuevo'],
   invite_closed: [410, 'Este enlace ya no sirve: caducó, se canceló o ya lo usó el máximo de personas. Pídele uno nuevo'],
@@ -119,6 +121,7 @@ const stateOf = (row) => ({
   age_declared: row?.age_declared ?? null,
   notice_version: row?.notice_version ?? null,
   show_in_rankings: row?.show_in_rankings !== false,
+  show_studying: row?.show_studying === true,
 });
 
 export const withAvatar = (row) => ({ ...row, avatar: row.avatar ?? DEFAULT_AVATAR });
@@ -248,6 +251,36 @@ export async function getRanking(db) {
 export async function setRankingVisibility(db, body = {}) {
   if (typeof body.visible !== 'boolean') throw failure('bad_value');
   return stateOf(await rpcAction(db, 'set_ranking_visibility', { p_visible: body.visible }));
+}
+
+// ---------- «Estudiando ahora» (fase 13) ----------
+// Opcional y apagado por omisión. Un amigo solo ve que estás en un bloque de enfoque (apodo y avatar), nunca qué
+// estudias ni desde cuándo, y solo si los dos lo activaron y aceptaron el aviso versión 7.
+
+// body: { visible: boolean } → activar o apagar. Responde el estado del modo online.
+export async function setShowStudying(db, body = {}) {
+  if (typeof body.visible !== 'boolean') {
+    throw failure('bad_value', { bad_value: [400, 'Indica si quieres que tus amigos vean cuándo estudias'] });
+  }
+  return stateOf(await rpcAction(db, 'set_show_studying', { p_visible: body.visible }));
+}
+
+// body: { minutes: 0 a 60 } → «estoy estudiando» durante esos minutos; 0 deja de aparecer. Si la persona no activó la
+// función no hace nada y responde bien, así el cliente puede llamarla siempre.
+export async function setStudying(db, body = {}) {
+  if (!Number.isInteger(body.minutes) || body.minutes < 0 || body.minutes > 60) throw failure('bad_minutes');
+  const result = await rpcAction(db, 'set_studying', { p_minutes: body.minutes });
+  return { active: result.active === true };
+}
+
+// { joined, rows: [{ nickname, avatar, photo }] }. Sin activar la función, joined = false y no hay filas.
+export async function getFriendsStudying(db) {
+  const result = await rpcAction(db, 'friends_studying', {});
+  const rows = result.joined === true ? (result.rows ?? []) : [];
+  return {
+    joined: result.joined === true,
+    rows: sortByNickname(rows.map((row) => withAvatar({ nickname: row.nickname ?? null, avatar: row.avatar ?? null, photo: row.photo ?? null }))),
+  };
 }
 
 // ---------- Bloqueos ----------

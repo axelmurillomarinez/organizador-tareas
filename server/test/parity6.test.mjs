@@ -60,7 +60,7 @@ ok('el servidor no tiene motivos que el SQL nunca devuelve', unused.length === 0
 
 // ---- cada función que llama el servidor existe, con esos parámetros, y authenticated puede ejecutarla
 const calls = [...serviceSrc.matchAll(/(?:rpc|rpcAction)\(db, '([a-z_]+)', (\{[^}]*\})/g)].map((m) => ({ name: m[1], args: m[2] }));
-ok('el servidor (online.service) llama a 21 funciones distintas de la base (fase 12 suma my_photo_paths)', new Set(calls.map((c) => c.name)).size === 21, [...new Set(calls.map((c) => c.name))].join());
+ok('el servidor (online.service) llama a 24 funciones distintas de la base (fase 13 suma set_show_studying, set_studying y friends_studying)', new Set(calls.map((c) => c.name)).size === 24, [...new Set(calls.map((c) => c.name))].join());
 for (const { name, args } of calls) {
   const fn = schema.match(new RegExp(`create or replace function public\\.${name}\\(([^)]*)\\)`));
   ok(`SQL define ${name}`, Boolean(fn));
@@ -75,7 +75,7 @@ for (const { name, args } of calls) {
 // ninguna función nueva se queda con los permisos de fábrica
 const defined = [...schema.matchAll(/create or replace function public\.([a-z_]+)\(([^)]*)\)/g)].map((m) => ({ name: m[1], sig: m[2].split(',').map((p) => p.trim().split(/\s+/)[1]).filter(Boolean).join(', ') }));
 const newFns = defined.filter((f) => !['handle_new_user', 'set_task_completed_at'].includes(f.name));
-ok(`las ${newFns.length} funciones nuevas tienen su REVOKE explícito`, newFns.length === 82 && newFns.every((f) => schema.includes(`revoke all on function public.${f.name}(${f.sig}) from public, anon, authenticated;`)), newFns.map((f) => f.name).join());
+ok(`las ${newFns.length} funciones nuevas tienen su REVOKE explícito`, newFns.length === 89 && newFns.every((f) => schema.includes(`revoke all on function public.${f.name}(${f.sig}) from public, anon, authenticated;`)), newFns.map((f) => f.name).join());
 ok('nunca se da EXECUTE a anon ni a public', !/grant execute on function[^;]*to[^;]*\b(anon|public)\b/i.test(schema));
 ok('las tablas nuevas no reciben GRANT', !/grant [a-z, ]+ on (table )?public\.(online_settings|friendships|user_blocks|friend_code_attempts)\b/i.test(schema));
 ok('el schema no usa claves secretas ni service_role', !/service_role|sb_secret/i.test(schema.slice(schema.indexOf('Amigos online'))));

@@ -6,12 +6,22 @@ import { LOCAL_MODE, leaveLocalMode } from './local/mode.js';
 import { reportFriend, blockFriend, openBlocked } from './friendTools.js';
 import { openErrorReport } from './errorReport.js';
 import { openAccessibility, openAppearance } from './accessibility.js';
+import { openOnboarding } from './onboarding.js';
+
+// Si la persona crea la tarea de ejemplo, se vuelve a Hoy (aunque ya esté ahí) para que la vea
+async function showOnboarding() {
+  if ((await openOnboarding()) !== 'created') return;
+  if (location.hash === '#/' || location.hash === '') window.dispatchEvent(new Event('hashchange'));
+  else location.hash = '#/';
+}
 
 // Entradas del menú. Para agregar una pantalla nueva, suma una línea aquí: { label, href }.
 // «Salir» no está en la lista porque es una acción, no una pantalla: siempre va al final.
 // Sin cuenta hay una entrada más (copias de seguridad) y la última acción lleva a iniciar sesión.
 export const NAV_ITEMS = [
-  { label: 'Inicio', href: '#/' },
+  { label: 'Hoy', href: '#/' },
+  { label: 'Todas mis tareas', href: '#/tasks' },
+  { label: 'Mi semana', href: '#/week' },
   ...(LOCAL_MODE ? [] : [{ label: 'Mis materias', href: '#/subjects' }]),
   { label: 'Perfil', href: '#/profile' },
   ...(LOCAL_MODE ? [{ label: 'Datos del dispositivo', href: '#/device' }] : []),
@@ -29,7 +39,18 @@ export const SETTINGS_ITEMS = [
       ]),
   { label: 'Apariencia', onclick: openAppearance },
   { label: 'Accesibilidad', onclick: openAccessibility },
+  { label: 'Guía de inicio', onclick: showOnboarding },
 ];
+// A dónde lleva «←» en las demás pantallas: a Hoy o a la lista completa, según de cuál vino la persona.
+// Se recuerda mientras la página siga abierta (si se recarga, vuelve a Hoy).
+let lastHome = '#/';
+export const rememberHome = (href) => {
+  lastHome = href;
+};
+export const homeHref = () => lastHome;
+export const homeLabel = () => (lastHome === '#/tasks' ? '← Mis tareas' : '← Inicio');
+export const backLink = () => h('a', { class: 'back', href: lastHome }, homeLabel());
+
 const EXIT_LABEL = LOCAL_MODE ? 'Iniciar sesión o crear cuenta' : 'Salir';
 
 let menuCount = 0; // para dar un id distinto a cada menú

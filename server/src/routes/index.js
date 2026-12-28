@@ -16,6 +16,7 @@ import errorReportsRouter from './errorReports.js';
 import subjectsRouter from './subjects.js';
 import photosRouter from './photos.js';
 import quizzesRouter from './quizzes.js';
+import statsRouter from './stats.js';
 
 const router = Router();
 
@@ -47,5 +48,6 @@ router.use('/error-reports', errorReportsRouter);
 router.use('/subjects', subjectsRouter);
 router.use('/photos', photosRouter);
 router.use('/quizzes', quizzesRouter);
+router.use('/stats', statsRouter);
 
 export default router;

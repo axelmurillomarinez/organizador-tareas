@@ -8,6 +8,7 @@ import {
   parseReviewInput, parseSessionInput, parseStepsInput, parseTaskInput, requireText, taskRowProblem,
 } from './rules.js';
 import { LOCAL_USER_ID } from './mode.js';
+import { localWeek } from '../weekStats.js';
 import { newId, readData, update } from './store.js';
 
 const NOT_FOUND = 'Recurso no encontrado';
@@ -332,6 +333,7 @@ const ROUTES = [
   ['GET', /^\/techniques$/, () => TECHNIQUES],
   ['GET', /^\/ranks$/, () => RANKS],
   ['GET', /^\/progress$/, () => progressOf(readData())],
+  ['GET', /^\/stats\/week$/, () => localWeek(readData())],
   ['GET', /^\/preferences$/, () => preferencesOf(readData().preferences)],
   ['PATCH', /^\/preferences$/, ({ body }) => patchPreferences(body)],
   ['GET', /^\/profile$/, () => profileOf(readData().profile)],

@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { userMessage } from '../errors.js';
 import { h, toast } from '../ui.js';
-import { createNavMenu } from '../nav.js';
+import { createNavMenu, backLink } from '../nav.js';
 import { NOTICE_VERSION } from '../privacyNotice.js';
 import { askEnableOnline, openNoticeDialog } from '../onlineDialogs.js';
 import { avatarEmoji } from '../avatars.js';
@@ -16,7 +16,7 @@ function shell(content) {
   const el = h(
     'div',
     { class: 'view' },
-    h('header', { class: 'topbar' }, h('a', { class: 'back', href: '#/' }, '← Mis tareas'), nav.el),
+    h('header', { class: 'topbar' }, backLink(), nav.el),
     h('h1', {}, 'Invitación de amistad'),
     content,
   );
@@ -36,7 +36,7 @@ export async function buildJoin(token) {
         { class: 'card stack' },
         h('h2', {}, 'No se pudo abrir la invitación'),
         h('p', { role: 'alert' }, userMessage(error)),
-        h('a', { class: 'btn btn-primary btn-block', href: '#/' }, 'Ir a mis tareas'),
+        h('a', { class: 'btn btn-primary btn-block', href: '#/' }, 'Ir al inicio'),
       ),
     );
   }

@@ -7,6 +7,9 @@ import {
   listFriends,
   getRanking,
   setRankingVisibility,
+  setShowStudying,
+  setStudying,
+  getFriendsStudying,
   listRequests,
   sendRequest,
   acceptRequest,
@@ -52,6 +55,21 @@ router.get('/ranking', async (req, res) => {
 // body: { visible: boolean } → salir del ranking o volver a aparecer
 router.put('/ranking/visibility', async (req, res) => {
   res.json(await setRankingVisibility(req.db, req.body ?? {}));
+});
+
+// «Estudiando ahora» (fase 13): amigos que están en un bloque de enfoque, activar la función y avisar que estudias.
+router.get('/studying', async (req, res) => {
+  res.json(await getFriendsStudying(req.db));
+});
+
+// body: { visible: boolean }
+router.put('/studying/visibility', async (req, res) => {
+  res.json(await setShowStudying(req.db, req.body ?? {}));
+});
+
+// body: { minutes: 0 a 60 }
+router.put('/studying', async (req, res) => {
+  res.json(await setStudying(req.db, req.body ?? {}));
 });
 
 router.get('/requests', async (req, res) => {

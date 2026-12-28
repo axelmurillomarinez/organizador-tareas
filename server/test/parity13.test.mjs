@@ -53,7 +53,7 @@ ok('los dos mensajes nuevos están en español y el tope es 409 (un 429 se tradu
 
 // ---- menú Configuración
 ok('el botón del menú dice «Configuración» con ⚙ en todas las pantallas (ya no hay etiqueta ni icono por pantalla)', /'⚙'\),\s*'Configuración'/.test(nav) && !/label: buttonLabel|icon = /.test(nav) && !/'Menú'/.test(nav));
-ok('«Amigos» ya no está en las pantallas del menú; quedan Inicio, Perfil y (sin cuenta) Datos del dispositivo', !/label: 'Amigos'/.test(nav) && /label: 'Inicio'/.test(nav) && /label: 'Perfil'/.test(nav) && /label: 'Datos del dispositivo'/.test(nav));
+ok('«Amigos» ya no está en las pantallas del menú; quedan Hoy, Todas mis tareas, Mi semana (fase 13), Perfil y (sin cuenta) Datos del dispositivo', !/label: 'Amigos'/.test(nav) && /label: 'Hoy'/.test(nav) && /label: 'Todas mis tareas'/.test(nav) && /label: 'Mi semana'/.test(nav) && /label: 'Perfil'/.test(nav) && /label: 'Datos del dispositivo'/.test(nav));
 ok('con cuenta: Reportar a un amigo, Bloquear a un amigo, Personas bloqueadas, Reportar un error, Apariencia y Accesibilidad, en ese orden', /reportFriend[\s\S]*blockFriend[\s\S]*openBlocked[\s\S]*openErrorReport[\s\S]*openAppearance[\s\S]*openAccessibility/.test(nav.slice(nav.indexOf('SETTINGS_ITEMS'))));
 ok('sin cuenta solo quedan Apariencia y Accesibilidad (amigos y reportar un error necesitan servidor)', /\.\.\.\(LOCAL_MODE\s*\? \[\]\s*: \[[\s\S]*?\]\),\s*\{ label: 'Apariencia', onclick: openAppearance \},\s*\{ label: 'Accesibilidad'/.test(nav));
 ok('los ajustes van arriba, una línea separadora y debajo las pantallas y «Salir»', /\.\.\.extras,\s*h\('hr', \{ class: 'nav-sep'/.test(nav) && /\.\.\.links,\s*exitButton/.test(nav));
@@ -70,7 +70,8 @@ ok('si falla, el error sale en la ventana y el texto escrito se queda', /error\.
 ok('no manda navegador ni tamaño de pantalla (solo texto, pantalla y cuenta)', !/userAgent|innerWidth|screen\.width/.test(report));
 
 // ---- Accesibilidad
-ok('opciones elegidas: tamaño de texto, alto contraste y tema claro/oscuro/automático (no se agregó «reducir animaciones»)', /TEXT_SIZES/.test(a11y) && /contrast/.test(a11y) && /\['auto'[\s\S]*\['light'[\s\S]*\['dark'/.test(a11y) && !/animacion|animaciones|motion/i.test(a11y));
+// Fase 13 agregó «Reducir movimiento» y «Letra y espacio para leer más fácil»
+ok('opciones elegidas: tamaño de texto, alto contraste, tema claro/oscuro/automático y (fase 13) reducir movimiento y letra fácil', /TEXT_SIZES/.test(a11y) && /contrast/.test(a11y) && /\['auto'[\s\S]*\['light'[\s\S]*\['dark'/.test(a11y) && /reduceMotion/.test(a11y) && /easyRead/.test(a11y));
 ok('se guarda en el dispositivo (localStorage, con try/catch) y no en la base de datos ni en la API', /localStorage\.getItem\(KEY\)/.test(a11y) && /localStorage\.setItem\(KEY/.test(a11y) && (a11y.match(/\btry\b/g) ?? []).length >= 2 && !/api\.(get|post|patch|put|delete)|fetch\(/.test(a11y));
 ok('un valor guardado inválido se ignora y se usan los de siempre', /TEXT_SIZES\.some\(\(\[value\]\) => value === saved\.text\)/.test(a11y) && /THEMES\.some\(\(\[value\]\) => value === saved\.theme\)/.test(a11y) && /saved\.contrast === true/.test(a11y));
 ok('cada cambio se aplica y se guarda al momento', /Object\.assign\(settings, patch\);\s*save\(settings\);\s*applyAccessibility\(settings\);/.test(a11y));
@@ -142,7 +143,7 @@ ok('la barra del navegador de cada estilo es su acento claro (si cambias un acen
   const accent = { classic: varsOf(blockOf(':root'))['accent'], ...Object.fromEntries(STYLE_IDS.map((id) => [id, varsOf(blockOf(`:root[data-style='${id}']`))['accent']])) };
   return Object.entries(accent).every(([id, c]) => new RegExp(`${id}: '${c}'`, 'i').test(bar)) && new RegExp(`name="theme-color" content="${accent.classic}"`, 'i').test(indexHtml) && /setAttribute\('content', BAR_COLORS\[settings\.style\]\)/.test(a11y);
 })());
-ok('la barra de experiencia arranca de lo ya mostrado (0 si subes de rango) y el número que sube respeta «reducir movimiento»', /fill\.style\.width = `\$\{progress\.progress_pct >= shownPct \? shownPct : 0\}%`/.test(homeJs) && /shownPct = progress\.progress_pct;/.test(homeJs) && /function countUp[\s\S]*?prefers-reduced-motion: reduce/.test(homeJs));
+ok('la barra de experiencia arranca de lo ya mostrado (0 si subes de rango) y el número que sube respeta «reducir movimiento»', /fill\.style\.width = `\$\{progress\.progress_pct >= shownPct \? shownPct : 0\}%`/.test(homeJs) && /shownPct = progress\.progress_pct;/.test(homeJs) && /function countUp[\s\S]*?prefersReducedMotion\(\)/.test(homeJs) && /prefers-reduced-motion: reduce/.test(readFileSync(`${ROOT}/client/js/motion.js`, 'utf8')));
 ok('el estilo en línea de la barra se pone por CSSOM (fill.style.width), no con atributos ni innerHTML', !/innerHTML|setAttribute\('style'/.test(homeJs));
 
 // ---- reglas de siempre
@@ -151,8 +152,8 @@ ok('sw.js no cambió: no lista archivos, así que los módulos nuevos no necesit
 
 // ---- documentación
 ok('el README explica la migración, la ruta, el menú, el reporte y la accesibilidad', /migracion-fase-3-reportar-error\.sql/.test(readme) && /POST \/api\/error-reports/.test(readme) && /SETTINGS_ITEMS/.test(readme) && /Reportar un error \(fase 3\)/.test(readme) && /organizador:a11y/.test(readme) && /Table Editor → `error_reports`/.test(readme));
-ok('el README dice cuántas pruebas hay (31 archivos) y ya no habla del botón «Menú» ni de «Configuración de amigos» como algo vigente', /Corre las 31 pruebas de Node/.test(readme) && !/botón «Menú»/.test(readme) && !/«Configuración de amigos»\*\*/.test(readme));
-ok('hay 31 archivos de prueba en server/test', readdirSync(`${ROOT}/server/test`).filter((f) => f.endsWith('.test.mjs')).length === 31);
+ok('el README dice cuántas pruebas hay (32 archivos) y ya no habla del botón «Menú» ni de «Configuración de amigos» como algo vigente', /Corre las 32 pruebas de Node/.test(readme) && !/botón «Menú»/.test(readme) && !/«Configuración de amigos»\*\*/.test(readme));
+ok('hay 32 archivos de prueba en server/test', readdirSync(`${ROOT}/server/test`).filter((f) => f.endsWith('.test.mjs')).length === 32);
 
 console.log(`\n${pass} pruebas pasaron, ${fail} fallaron`);
 process.exit(fail ? 1 : 0);

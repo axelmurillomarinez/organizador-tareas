@@ -10,6 +10,7 @@ import {
   scheduleFields,
   scheduleFormValues,
   buildSchedule,
+  downloadFile,
 } from '../ui.js';
 import { pomodoroTool } from '../tools/pomodoro.js';
 import { notesTool } from '../tools/notes.js';
@@ -19,7 +20,12 @@ import { buildFocusAids } from '../focusAids.js';
 import { loadSubjects, subjectOptions } from '../subjectSelect.js';
 import { openGuidePanel, closeGuidePanel } from '../guidePanel.js';
 import { askVerification } from '../verifyDialog.js';
-import { createNavMenu } from '../nav.js';
+import { createNavMenu, backLink, homeHref } from '../nav.js';
+import { speakButton } from '../speech.js';
+import { buildIcs, icsFileName } from '../ics.js';
+import { examPlan } from '../examPlan.js';
+import { openExamPlan } from '../examPlanDialog.js';
+import { isoOf } from '../weekStats.js';
 import { isFocused, onFocusChange, startFocus, stopFocus, stopFocusIf } from '../focus.js';
 
 // Cada técnica de estudio tiene su herramienta
@@ -305,7 +311,7 @@ export async function buildTask(id) {
       await api.delete(`/tasks/${id}`);
       stopFocusIf(id);
       toast('Tarea eliminada', 'success');
-      location.hash = '#/';
+      location.hash = homeHref();
     } catch (error) {
       gone = false;
       toast(error.message, 'error');
@@ -315,6 +321,27 @@ export async function buildTask(id) {
 
   const deleteButton = h('button', { type: 'button', class: 'btn btn-danger', onclick: onDelete }, 'Eliminar tarea');
   const actionsEl = h('div', { class: 'row' });
+  // Calendario (.ics) y plan de repaso: solo en tareas pendientes con fecha límite
+  const extrasEl = h('div', { class: 'row' });
+  function onIcs() {
+    downloadFile(buildIcs([task]).text, icsFileName(task.title), 'text/calendar');
+    toast('Listo: abre el archivo para agregar la tarea a tu calendario', 'success');
+  }
+  async function onPlan() {
+    if ((await openExamPlan(task)) > 0) toast('Las tareas de repaso están en «Todas mis tareas»');
+  }
+  function paintExtras() {
+    const open = task.status !== 'completed' && task.due_date;
+    extrasEl.hidden = !open;
+    extrasEl.replaceChildren(
+      ...(open
+        ? [
+            h('button', { type: 'button', class: 'btn btn-ghost', onclick: onIcs }, 'Pasar al calendario (.ics)'),
+            examPlan(task, isoOf(new Date())).length > 0 && h('button', { type: 'button', class: 'btn btn-ghost', onclick: onPlan }, 'Armar plan de repaso'),
+          ].filter(Boolean)
+        : []),
+    );
+  }
   // «Verificada» o «Sin verificar»: solo en tareas completadas que tienen técnica
   const verifyEl = h('p', { class: 'verify-state', hidden: true });
   function paintVerification() {
@@ -349,6 +376,7 @@ export async function buildTask(id) {
         : h('button', { type: 'button', class: 'btn btn-primary', onclick: finish }, 'Finalizar tarea');
     paintFocus();
     paintVerification();
+    paintExtras();
     // Una tarea completada ya no se enfoca
     actionsEl.replaceChildren(actionButton, ...(task.status === 'completed' ? [] : [focusButton]), deleteButton);
   }
@@ -397,7 +425,7 @@ export async function buildTask(id) {
   const el = h(
     'div',
     { class: 'view' },
-    h('div', { class: 'topbar' }, h('a', { class: 'back', href: '#/' }, '← Mis tareas'), nav.el),
+    h('div', { class: 'topbar' }, backLink(), nav.el),
     h(
       'form',
       {
@@ -410,6 +438,7 @@ export async function buildTask(id) {
       saveRow,
       h('label', { class: 'field' }, h('span', {}, 'Título'), title),
       h('label', { class: 'field' }, h('span', {}, 'Descripción'), description),
+      speakButton(() => description.value, 'Escuchar el texto de arriba'),
       h(
         'div',
         { class: 'grid-2' },
@@ -422,6 +451,7 @@ export async function buildTask(id) {
       subject && h('label', { class: 'field' }, h('span', {}, 'Materia'), subject),
       verifyEl,
       actionsEl,
+      extrasEl,
     ),
     toolEl,
     aids.el,

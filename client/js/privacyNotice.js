@@ -9,7 +9,7 @@
 import { h } from './ui.js';
 
 export const MIN_AGE = 13;
-export const NOTICE_VERSION = 6;
+export const NOTICE_VERSION = 7;
 
 // Lo que hay que escribir para borrar la cuenta (igual que CONFIRM_WORD en online.service.js).
 export const CONFIRM_WORD = 'BORRAR';
@@ -39,6 +39,8 @@ export function noticeSections() {
         'Si usas grupos, invitaciones y reportes: los grupos en los que estás o que creaste, tus enlaces de invitación y los reportes que envías.',
         'Si estás en una clase: la clase, las tareas que tu maestro publica (título, descripción y fecha) y cuáles agregaste a tus tareas, con su estado.',
         'Si estás en el ranking mensual de amigos: si quieres aparecer o no. El número de tareas del mes no se guarda aparte: se calcula en el momento con tus tareas completadas.',
+        'Los días en que estudiaste (solo la fecha, sin decir qué hiciste), para tu racha y «Mi semana».',
+        'Si activas «estudiando ahora»: que lo activaste y hasta qué hora vale tu último bloque de enfoque.',
       ],
     },
     {
@@ -62,6 +64,26 @@ export function noticeSections() {
         'El ranking compara cuántas tareas completó cada quien en el mes, solo entre tú y tus amigos. No lo ven los miembros de tus grupos ni personas que no sean tus amigos.',
         'Para evitar trampas cuentan hasta 10 tareas por día, y el mes y el día se cuentan con la hora de Ciudad de México. El número vuelve a cero el día 1 de cada mes. Si borras una tarea completada o la marcas como pendiente, tu número baja.',
         'Aparecen las personas que tienen el modo online activo y aceptaron esta versión del aviso. Puedes salir del ranking cuando quieras en «Amigos → Ranking»: entonces tus amigos dejan de ver tu número y tú dejas de ver el suyo. Puedes volver cuando quieras.',
+      ],
+    },
+    {
+      title: 'Tu racha y «Mi semana»',
+      paragraphs: [
+        'La app guarda los días en que hiciste algo de estudio: completar una tarea, terminar un bloque de enfoque, repasar una tarjeta o contestar un cuestionario. Es solo la fecha (con la hora de Ciudad de México), sin decir qué hiciste, y solo la ves tú. Con eso arma tu racha semanal y «Mi semana». No se compara con nadie y se borra con tu cuenta.',
+      ],
+    },
+    {
+      title: 'Estudiando ahora (opcional)',
+      paragraphs: [
+        'Viene apagado. Si lo activas en «Perfil → Privacidad y datos», tus amigos que también lo activaron ven que estás en un bloque de enfoque: solo tu apodo y tu avatar (o tu foto de perfil), nunca qué tarea o materia estudias ni desde cuándo. Vale mientras dure el bloque (como máximo 60 minutos desde el último aviso de la app) y desaparece al pausar o terminar.',
+        'Si no lo activas, tampoco ves a tus amigos estudiando. Lo puedes apagar cuando quieras y dejas de aparecer al momento.',
+      ],
+    },
+    {
+      title: 'Meta de la semana en grupos y clases',
+      paragraphs: [
+        'En un grupo o una clase ves una barra con cuántas tareas completó el grupo esta semana (de lunes a domingo, hora de Ciudad de México) frente a una meta de 3 tareas por persona. Solo se muestra el total: nunca nombres ni quién hizo qué, y el maestro de una clase no ve nada más de esto que lo que ve cualquier alumno.',
+        'Cuentan solo las personas que tienen el modo online activo y aceptaron esta versión del aviso, y la barra solo aparece si son 3 o más. De cada persona cuentan hasta 3 tareas, así nadie la llena solo. Si no aceptaste esta versión, no apareces en la cuenta ni ves la barra.',
       ],
     },
     {
@@ -121,6 +143,7 @@ export function noticeSections() {
         'Apaga el modo online: dejas de verte para tus amigos y ellos dejan de verte. No se borra nada.',
         'Cambia tu código de amigo, quita amigos o bloquea a quien no quieras.',
         'Sal del ranking mensual o vuelve a él cuando quieras, en «Amigos → Ranking».',
+        'Activa o apaga «estudiando ahora» cuando quieras, en «Perfil → Privacidad y datos».',
         'Para que el maestro deje de ver una tarea de clase, borra tu copia de tus tareas o sal de la clase.',
         'Cancela tu enlace de invitación o sal de un grupo o una clase cuando quieras. Si eres el creador de un grupo y sales, el grupo pasa a la persona que lleva más tiempo en él, o se borra si no queda nadie. Si eres el maestro de una clase y sales, la clase se borra.',
         'En «Perfil → Privacidad y datos» puedes borrar tu cuenta y todos tus datos. No se puede deshacer.',

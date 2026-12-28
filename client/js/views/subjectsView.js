@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { userMessage } from '../errors.js';
 import { h, toast, STATUS_LABELS } from '../ui.js';
-import { createNavMenu } from '../nav.js';
+import { createNavMenu, homeHref, homeLabel } from '../nav.js';
 import { openDialog } from '../onlineDialogs.js';
 import { buildPhotoGallery, MAX_PHOTOS } from '../photos.js';
 import { buildQuizSection } from '../quizUi.js';
@@ -92,7 +92,7 @@ export async function buildSubjects() {
     el: h(
       'div',
       { class: 'view' },
-      topbar(nav, '#/', '← Mis tareas'),
+      topbar(nav, homeHref(), homeLabel()),
       h('h1', {}, 'Mis materias'),
       h('section', { class: 'card stack', 'aria-label': 'Mis materias' }, h('p', { class: 'muted small' }, 'Tus materias son solo tuyas. Liga tareas, cuestionarios y fotos de apuntes a cada una.'), h('div', { class: 'row' }, add), list),
       h(

@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { userMessage } from '../errors.js';
 import { h, toast } from '../ui.js';
-import { createNavMenu } from '../nav.js';
+import { createNavMenu, backLink } from '../nav.js';
 import { NOTICE_VERSION } from '../privacyNotice.js';
 import { askEnableOnline, openNoticeDialog } from '../onlineDialogs.js';
 import { copyText } from '../invite.js';
@@ -13,7 +13,7 @@ import { buildRankingPanel } from './rankingView.js';
 // Pantalla de amigos (solo con cuenta) y, con la misma pantalla, «Grupos» y «Ranking»: no hay pestañas,
 // a Grupos y Ranking se llega desde sus tarjetas del inicio. Con el modo online apagado solo explica y pide
 // aceptar el aviso. Con el modo encendido, Amigos muestra tus amigos, solicitudes, tu código y cómo agregar
-// a alguien. Arriba a la izquierda va «← Mis tareas» y a la derecha el menú «Configuración» (reportar y
+// a alguien. Arriba a la izquierda va «←» (a Hoy o a Todas mis tareas) y a la derecha el menú «Configuración» (reportar y
 // bloquear a un amigo y los bloqueados viven ahí, en friendTools.js); justo debajo del título va el botón de la
 // pantalla («Invitar amigos» en Amigos, «Crear grupo» en Grupos). Lo único que se ve de otra persona es su
 // apodo, su avatar y el nombre de su rango y, en el ranking mensual, cuántas tareas completó ese mes.
@@ -359,7 +359,7 @@ export async function buildFriends(tab = 'friends') {
 
   function renderTop() {
     nav?.destroy();
-    const back = h('a', { class: 'back', href: '#/' }, '← Mis tareas');
+    const back = backLink();
     nav = createNavMenu();
     top.replaceChildren(back, nav.el);
   }

@@ -1,12 +1,13 @@
 import { api } from '../api.js';
 import { userMessage } from '../errors.js';
 import { downloadJson, h, todayStamp, toast } from '../ui.js';
-import { createNavMenu } from '../nav.js';
+import { createNavMenu, backLink } from '../nav.js';
 import { AVATARS, avatarEmoji, avatarLabel } from '../avatars.js';
 import { LOCAL_MODE } from '../local/mode.js';
 import { signOut } from '../auth.js';
 import { stopFocus } from '../focus.js';
-import { CONFIRM_WORD } from '../privacyNotice.js';
+import { CONFIRM_WORD, NOTICE_VERSION } from '../privacyNotice.js';
+import { setShowStudying, acceptCurrentNotice } from '../studying.js';
 import { askDeleteAccount, openNoticeDialog } from '../onlineDialogs.js';
 import { askTeacherCode } from '../socialDialogs.js';
 import { photoUrl, forgetPhoto, uploadPhoto } from '../photos.js';
@@ -162,6 +163,49 @@ export async function buildProfile() {
     }
   }
 
+  // «Estudiando ahora» (opcional, apagado por omisión): que tus amigos vean cuándo estás en un bloque de enfoque.
+  // Necesita el modo online y el aviso vigente; el servidor lo vuelve a comprobar.
+  const studyingBox = h('div', { class: 'stack' });
+  let online = null;
+  function paintStudying() {
+    if (!online) return studyingBox.replaceChildren();
+    if (online.enabled !== true) {
+      return studyingBox.replaceChildren(h('p', { class: 'muted small' }, 'Estudiando ahora (opcional): activa el modo online en «Amigos» para poder usarlo.'));
+    }
+    if ((online.notice_version ?? 0) < NOTICE_VERSION) {
+      return studyingBox.replaceChildren(
+        h('p', { class: 'muted small' }, 'Estudiando ahora (opcional): para usarlo hay que aceptar el aviso de privacidad actualizado.'),
+        h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: async () => ((online = (await acceptCurrentNotice().catch((e) => (toast(userMessage(e), 'error'), null))) ?? online), paintStudying()) }, 'Ver y aceptar el aviso'),
+      );
+    }
+    studyingBox.replaceChildren(
+      h(
+        'label',
+        { class: 'check-row' },
+        h('input', {
+          type: 'checkbox',
+          checked: online.show_studying === true,
+          onchange: async (event) => {
+            const box = event.currentTarget;
+            box.disabled = true;
+            try {
+              online = await setShowStudying(box.checked);
+            } catch (error) {
+              box.checked = !box.checked;
+              toast(userMessage(error), 'error');
+            }
+            box.disabled = false;
+          },
+        }),
+        h('span', {}, 'Mostrar a mis amigos cuando estoy en un bloque de enfoque'),
+      ),
+      h('p', { class: 'muted small' }, 'Solo lo ven amigos que también lo activaron: tu apodo y avatar, nunca qué estudias. Sale solo mientras corre el bloque.'),
+    );
+  }
+  if (!LOCAL_MODE) {
+    api.get('/online').then((state) => ((online = state), paintStudying())).catch(() => {});
+  }
+
   const privacy = LOCAL_MODE
     ? null
     : h(
@@ -169,6 +213,7 @@ export async function buildProfile() {
         { class: 'card stack' },
         h('h2', {}, 'Privacidad y datos'),
         h('p', { class: 'muted small' }, 'Si activas el modo online, tus amigos solo ven tu apodo, avatar y rango. Nunca tu correo ni tus tareas.'),
+        studyingBox,
         h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: openNoticeDialog }, 'Leer el aviso de privacidad'),
         h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: onExport }, 'Descargar mis datos'),
         h('button', { type: 'button', class: 'btn btn-danger btn-block', onclick: onDeleteAccount }, 'Borrar mi cuenta y mis datos'),
@@ -278,7 +323,7 @@ export async function buildProfile() {
   const el = h(
     'div',
     { class: 'view' },
-    h('header', { class: 'topbar' }, h('a', { class: 'back', href: '#/' }, '← Mis tareas'), nav.el),
+    h('header', { class: 'topbar' }, backLink(), nav.el),
     h('h1', {}, 'Tu perfil'),
     form,
     photoBox,

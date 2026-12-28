@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { h, toast } from '../ui.js';
 import { rewardEnabled, rewardForBlock } from '../focusAids.js';
+import { announceStudying } from '../studying.js';
 
 // Minutos de enfoque, descanso corto y descanso largo de cada técnica (code de la técnica)
 const TIMES = {
@@ -8,6 +9,9 @@ const TIMES = {
   mini_blocks: { focus: 10, short: 3, long: 10 },
 };
 const ROUNDS = 4; // después de 4 bloques de enfoque, descanso largo
+
+// «Estudiando ahora» (opcional, fase 13): avisa solo mientras corre un bloque de enfoque y vence con el bloque
+const announceFocus = (remainingMs) => announceStudying(Math.min(60, Math.max(1, Math.ceil(remainingMs / 60000))));
 
 function format(ms) {
   const totalSeconds = Math.ceil(ms / 1000);
@@ -53,16 +57,19 @@ export function pomodoroTool(root, task, technique) {
       endAt = null;
       clearInterval(timer);
       timer = null;
+      if (mode === 'focus') announceStudying(0);
     } else {
       // iniciar o continuar
       startedAt ??= new Date();
       endAt = Date.now() + remainingMs;
       timer = setInterval(tick, 250);
+      if (mode === 'focus') announceFocus(remainingMs);
     }
     paint();
   }
 
   function reset() {
+    if (endAt && mode === 'focus') announceStudying(0);
     clearInterval(timer);
     timer = null;
     endAt = null;
@@ -95,6 +102,7 @@ export function pomodoroTool(root, task, technique) {
     const finishedKind = mode;
     const finishedMinutes = durationMin;
 
+    if (finishedKind === 'focus') announceStudying(0);
     clearInterval(timer);
     timer = null;
     endAt = null;
@@ -141,5 +149,8 @@ export function pomodoroTool(root, task, technique) {
     .catch(() => {});
 
   // Al salir de la pantalla se detiene el temporizador
-  return () => clearInterval(timer);
+  return () => {
+    if (endAt && mode === 'focus') announceStudying(0);
+    clearInterval(timer);
+  };
 }
